@@ -108,14 +108,16 @@ class TestUzupelnijUszkodzenia(unittest.TestCase):
         self.b.dodaj(10, 'D-STAN', 'OL', 5, pietro='PODR')  # bez drzewostanu
         self.b.dodaj(11, 'D-STAN', 'LŚW', 70, pietro='IP')  # KO - KLIMAT
         self.b.dodaj(12, 'INNE WYL', 'BŚW', 60)         # ma DRZEW - KLIMAT
+        self.b.dodaj(13, 'D-STAN', 'OL', 12, pietro='IP')  # KO młody - ZWIERZ
+        self.b.dodaj(14, 'D-STAN', 'BŚW', 8, pietro='IIP')  # IIP - nie wiek
 
     def test_policz(self):
         self.assertEqual(uu.policz_puste(self.b),
-                         {'zwierz': 2, 'woda': 3, 'klimat': 4, 'stopien': 8})
+                         {'zwierz': 3, 'woda': 3, 'klimat': 5, 'stopien': 10})
 
     def test_uzupelnij(self):
         ile = uu.uzupelnij_po_cichu(self.b, kopia=False)
-        self.assertEqual(sum(ile.values()), 17)
+        self.assertEqual(sum(ile.values()), 21)
         self.assertEqual(self.b.kopie, 0)
         self.assertEqual(self.b.wynik(1), ('KLIMAT', '0'))
         self.assertEqual(self.b.wynik(2), ('WODNE', '0'))
@@ -129,6 +131,8 @@ class TestUzupelnijUszkodzenia(unittest.TestCase):
         self.assertEqual(self.b.wynik(10), (None, None))
         self.assertEqual(self.b.wynik(11), ('KLIMAT', '0'))
         self.assertEqual(self.b.wynik(12), ('KLIMAT', '0'))
+        self.assertEqual(self.b.wynik(13), ('ZWIERZ', '0'))
+        self.assertEqual(self.b.wynik(14), ('KLIMAT', '0'))
 
     def test_kopia_tylko_gdy_jest_co_uzupelniac(self):
         uu.uzupelnij_po_cichu(self.b)

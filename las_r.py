@@ -1318,7 +1318,8 @@ class LasR:
         self.a_uzup_uszkodzen.setToolTip(
             "Dla wydzieleń z piętrem drzewostanu (DRZEW/IP/IIP) uzupełnia "
             "w bazie puste pola przyczyny (CAUSE_CD) i stopnia uszkodzenia (DAMAGE_DEGREE_CD) - domyślnie "
-            "KLIMAT/0, dla gat. panującego poniżej 20 lat ZWIERZ, a na "
+            "KLIMAT/0, dla gat. panującego (DRZEW/IP) poniżej 20 lat "
+            "ZWIERZ, a na "
             "siedliskach bagiennych, olsach i łęgach WODNE.")
         self.m_narzedzia.addAction(self.a_uzup_uszkodzen)
         self.a_uzup_uszkodzen.triggered.connect(self.uzupelnij_uszkodzenia)

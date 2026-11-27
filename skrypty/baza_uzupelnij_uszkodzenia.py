@@ -23,10 +23,13 @@ SITE_TYPY_WODA = SITE_TYPY_BAGIENNE + SITE_TYPY_OLSY + SITE_TYPY_LEGI
 # uszkodzenia to ZWIERZ - ma pierwszenstwo przed WODNE i KLIMAT
 WIEK_ZWIERZ = 20
 
-# wydzielenia z mlodym gatunkiem panujacym
+# wydzielenia z mlodym gatunkiem panujacym - pierwszy gatunek pietra DRZEW
+# albo IP (przy KO opisanym pietrami IP/IIP nie ma pietra DRZEW)
+PIETRA_WIEKU = ('DRZEW', 'IP')
 SQL_MLODE = (
     "ARODES_INT_NUM in (select ARODES_INT_NUM from F_STOREY_SPECIES "
-    "where STOREY_CD='DRZEW' and SPECIES_RANK_ORDER=1 and "
+    "where STOREY_CD in ('" + "', '".join(PIETRA_WIEKU) + "') and "
+    "SPECIES_RANK_ORDER=1 and "
     "SPECIES_AGE < " + str(WIEK_ZWIERZ) + ")"
 )
 
@@ -167,7 +170,8 @@ class UzupelnijUszkodzenia:
             'W tabeli F_SUBAREA (wydzielenia z piętrem drzewostanu DRZEW/'
             'IP/IIP) znaleziono puste pola:\n\n'
             'CAUSE_CD - do uzupełnienia: ' + str(razem_cause) + '\n'
-            '   (ZWIERZ - gat. panujący poniżej ' + str(WIEK_ZWIERZ) +
+            '   (ZWIERZ - gat. panujący (DRZEW/IP) poniżej ' +
+            str(WIEK_ZWIERZ) +
             ' lat: ' + str(ile['zwierz']) + ',\n'
             '    WODNE - siedliska bagienne, olsy i łęgi: ' +
             str(ile['woda']) + ',\n'
