@@ -10,6 +10,7 @@ import processing
 
 from .baza_aktualizuj_strukture import _koryguj_forme_wlasnosci
 from .baza_wrapper import Baza
+from .przyciski import QMessageBox
 from .shp_dopisz_kody import DopiszKody
 from .ui.ui_przygDotaks import Ui_Dialog
 
@@ -169,6 +170,7 @@ class PrzygotujDotaks:
 
         ls_sc = dlg.ls_sc()
         stare_sc = dlg.stare_sc()
+        self.ostrzezenia = []  # niepełne połączenie wydzieleń z bazą
         baza_sc = dlg.baza_sc()
 
         ls = QgsVectorLayer(ls_sc, 'ls_tmp', 'ogr')
@@ -208,6 +210,11 @@ class PrzygotujDotaks:
         self.iface.messageBar().pushMessage(
             'OK', 'Warstwy DOTAKS utworzone w SHP_dotaks', Qgis.Success, 10)
         QgsMessageLog.logMessage('--- KONIEC ---', 'Las-R', Qgis.Info)
+        if self.ostrzezenia:
+            QMessageBox.warning(
+                self.iface.mainWindow(), 'Przygotuj warstwy DOTAKS',
+                'Analiza DOTAKS_rb_nielas może być niepełna:\n\n- ' +
+                '\n- '.join(self.ostrzezenia))
 
     # ------------------------------------------------------------------
     # DOTAKS_nowe
@@ -332,9 +339,13 @@ class PrzygotujDotaks:
         polaczenia/kwerendy - nie przerywa reszty przygotowania DOTAKS. """
         baza = Baza(baza_sc)
         if not baza.polacz():
+            self.ostrzezenia.append('nie pobrano z bazy przestojów (PRZES)')
             return set()
         try:
             wyniki = baza.pobierz_wydzielenia_z_przes()
+            if wyniki is None or wyniki is False:
+                self.ostrzezenia.append(
+                    'nie pobrano z bazy przestojów (PRZES)')
             return {x[0] for x in wyniki} if wyniki else set()
         finally:
             baza.zamknij()
@@ -431,6 +442,8 @@ class PrzygotujDotaks:
         if not d.pobierzBaze():
             self.iface.messageBar().pushMessage(
                 'BŁĄD', 'Nie udało się pobrać danych z bazy', Qgis.Critical, 10)
+            self.ostrzezenia.append('nie pobrano danych z bazy - warstwa '
+                                    'DOTAKS_rb_nielas nie powstała')
             return None
 
         wpol = QgsVectorLayer(f'MultiPolygon?crs={_CRS}', 'meta_tmp', 'memory')
@@ -452,6 +465,7 @@ class PrzygotujDotaks:
         fnm = wpol_data.fieldNameMap()
         sl_dop = {}
         skorygowane = 0
+        bez_bazy = []
         for feat in wpol.getFeatures():
             adr = feat['ADR_LES']
             if adr not in d.sl:
@@ -461,6 +475,8 @@ class PrzygotujDotaks:
                     skorygowane += 1
                 else:
                     sl_dop[feat.id()] = {fnm['SLMN_KOL']: 0}
+                    bez_bazy.append(str(adr or '').strip() or
+                                    f'(pusty ADR_LES, fid {feat.id()})')
                     continue
             gat = d.isNone(d.sl[adr][4])
             if gat != ' ':
@@ -509,6 +525,14 @@ class PrzygotujDotaks:
             sl_dop[feat.id()] = dop
         for fid, attrs in sl_dop.items():
             wpol_data.changeAttributeValues({fid: attrs})
+
+        if bez_bazy:
+            self.ostrzezenia.append(
+                f'{len(bez_bazy)} z {wpol.featureCount()} starych wydzieleń '
+                'nie połączono z bazą (lista w logu Las-R)')
+            QgsMessageLog.logMessage(
+                'Wydzielenia niepołączone z bazą (brak ADR_LES w bazie):\n  ' +
+                '\n  '.join(sorted(bez_bazy)), 'Las-R', Qgis.Warning)
 
         if skorygowane:
             QgsMessageLog.logMessage(

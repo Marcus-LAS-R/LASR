@@ -24,8 +24,9 @@ nazw, wielkosc liter) - nazwy sa porownywane po normalizacji, a dla kazdego
 pliku zapamietywana jest jego faktyczna nazwa warstwy, pod ktora eksport
 ja otwiera. Warstwy z 0 obiektow
 i warstwy bez geometrii (wyszedlby sam DBF) nie sa pokazywane. Warstwy znane
-(WARSTWY_ZNANE) dostaja czytelne etykiety/nazwy wyjsciowe; dzialki i
-kontury sa domyslnie zaznaczone.
+(WARSTWY_ZNANE) dostaja czytelne etykiety/nazwy wyjsciowe; dzialki,
+kontury (klasyfikacyjne i uzytkow), obreby i jednostki ewidencyjne sa
+domyslnie zaznaczone.
 
 Uruchomienie w konsoli Python QGIS:
     exec(open(r'C:\Users\mmlyn\Lab\LASR\src\lasr\skrypty\testowe'
@@ -85,6 +86,15 @@ WARSTWY_ZNANE = {
         'Dzialki ewidencyjne (EWID)', 'EWID', 'idDzialki', True),
     'EGB_KonturKlasyfikacyjny': (
         'Kontury klasyfikacyjne (KLU)', 'KLU', 'idKonturu', True),
+    'EGB_KonturUzytkuGruntowego': (
+        'Kontury uzytkow gruntowych (UZYTKI)', 'UZYTKI',
+        POLE_ID_DOMYSLNE, True),
+    'EGB_ObrebEwidencyjny': (
+        'Obreby ewidencyjne (OBR)', 'OBR',
+        POLE_ID_DOMYSLNE, True),
+    'EGB_JednostkaEwidencyjna': (
+        'Jednostki ewidencyjne / gminy (GMIN)', 'GMIN',
+        POLE_ID_DOMYSLNE, True),
     'EGB_PunktGraniczny': (
         'Punkty graniczne (PKT_GR)', 'PKT_GR', 'idPunktu', False),
     'EGB_OperatTechniczny': (
