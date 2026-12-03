@@ -17,7 +17,8 @@ from .pw import PasekPostepu
 from . import raporty
 from . import raporty_ls
 from . import rozliczenie_uzytku as ru
-from .funkcje import wyczysc_katalog_temp, katalog_startowy
+from .funkcje import wyczysc_katalog_temp, katalog_startowy, \
+    zapisz_shp_utf8
 
 from .ui.ui_baza_rozlicz_pow import Ui_Ui_Dialog
 
@@ -79,6 +80,9 @@ class RozliczPowierzchnieWydz(SprawdzWydzielenia):
 
         # tab z ADR_LES nierozliczonych w całości wydzieleń, GRAFIKA
         self.wydz_nierozliczone = []
+
+        # użytki z przecięcia, których nie udało się rozliczyć
+        self.uz_pominiete = []
 
         # tab z błędami podczas dopisywania do bazy taksatora
         self.bledy_rozliczania_baza = []
@@ -190,33 +194,19 @@ class RozliczPowierzchnieWydz(SprawdzWydzielenia):
     def przetnij_wydz_ls(self):
         import processing  # import przeniesiony do metody, ulatwienie testow
 
-        processing.run("native:multiparttosingleparts", {
-                        'OUTPUT': os.path.join(
-                            self.tempkat,
-                            '__WYDZ_singleparts.shp'),
-                        'INPUT': self.wydz
-                        })
+        # przecięcie w pamięci, nie przez SHP w temp - tam polskie litery
+        # (np. Ł w LANDID) zapisywały się w cp1250, a czytane były jako UTF-8
+        wydz_pojedyncze = processing.run("native:multiparttosingleparts", {
+            'INPUT': self.wydz,
+            'OUTPUT': 'memory:'
+        })['OUTPUT']
 
-        processing.run("native:intersection", {
-                        'INPUT': os.path.join(self.tempkat,
-                                                '__WYDZ_singleparts.shp'),
-                        'OVERLAY': self.ls,
-                        'INPUT_FIELDS': "",
-                        'OVERLAY_FILEDS': "",
-                        'OUTPUT': os.path.join(
-                            self.tempkat, '__ls_wydz_inter.shp'
-                        )
-        })
-
-        self.inter = QgsVectorLayer(
-            os.path.join(self.tempkat, '__ls_wydz_inter.shp'),
-            'interek',
-            'ogr'
-        )
-
-        if platform.system()[:3] == 'Win':
-            self.inter.dataProvider().setEncoding('UTF-8')
-            # self.inter.dataProvider().setEncoding('cp1250')
+        # self.inter trzyma warstwę przy życiu do końca skryptu
+        self.inter = processing.run("native:intersection", {
+            'INPUT': wydz_pojedyncze,
+            'OVERLAY': self.ls,
+            'OUTPUT': 'memory:'
+        })['OUTPUT']
 
         self.postep.setValue(35)
 
@@ -343,13 +333,16 @@ class RozliczPowierzchnieWydz(SprawdzWydzielenia):
                 else:
                     xx.append('')
 
-            # adnotacja o miejscu sprawdzenia błędów
-            form_wyps += [
-                ['', ''],
-                ['(Błędy przecięcia można sprawdzić na warstwie :\n' +
-                 os.path.join(self.tempkat, '__ls_wydz_inter.shp'),
-                 ]
-            ]
+            # zapis przecięcia do wglądu + adnotacja o miejscu
+            sc_inter = os.path.join(self.tempkat, '__ls_wydz_inter.shp')
+            zapisano, blad = zapisz_shp_utf8(self.inter, sc_inter)
+            if zapisano:
+                adnotacja = '(Błędy przecięcia można sprawdzić na ' + \
+                    'warstwie:\n' + sc_inter + ')'
+            else:
+                adnotacja = '(Nie udało się zapisać warstwy przecięcia:\n' + \
+                    sc_inter + '\n' + blad + ')'
+            form_wyps += [['', ''], [adnotacja]]
 
             QgsMessageLog.logMessage(
                 '\n\nWydzielenia z nierozliczoną częścią pow. \n'
@@ -405,15 +398,8 @@ class RozliczPowierzchnieWydz(SprawdzWydzielenia):
         else:
             # __ls_wydz_inter.* zostaje do wglądu - sprawdz_rozlicz_graf()
             # kieruje tam użytkownika w raporcie błędów nierozliczonych wydz
-            try:
-                for ll in glob.glob(os.path.join(self.tempkat,
-                                                 '__WYDZ_singleparts.*')):
-                    os.remove(ll)
-            except (PermissionError, OSError):
-                pass
             QgsMessageLog.logMessage(
-                '\nNie udało się posprzątać po skrypcie, '
-                'zostawiam katalog temp'
+                '\nSą nierozliczone wydzielenia, zostawiam katalog temp'
                 '\n-----[ KONIEC ]-----',
                 'Las-R',
                 Qgis.Info
@@ -444,6 +430,7 @@ class RozliczPowierzchnieWydz(SprawdzWydzielenia):
                     Qgis.Critical
                 )
                 self.wypis += 'Przeciętych uż. nie ma w bazie: ' + key + '\n'
+                self.uz_pominiete.append(str(key))
 
             elif key not in self.rozlicz:
                 self.rozlicz[key] = roz
@@ -636,6 +623,11 @@ class RozliczPowierzchnieWydz(SprawdzWydzielenia):
         self.brak_wlasnosci = oroz.brak_wlasnosci
         self.wypis += oroz.zwroc_wypis()
 
+        if self.uz_pominiete:
+            self.wypis += '\n\n!!! UWAGA - NIE ROZLICZONO UŻYTKÓW (' + \
+                str(len(self.uz_pominiete)) + '):\n  ' + \
+                '\n  '.join(self.uz_pominiete) + '\n'
+
     def zapisz_raport(self):
         """ Metoda zbiera dane z kolejnych sprawdzeń i zapisuje je do pliku,
         tekstowego w katalogu z bazą.
@@ -672,6 +664,11 @@ class RozliczPowierzchnieWydz(SprawdzWydzielenia):
 
         self.iface.messageBar().pushMessage(
             'OK', 'Rozliczenie powierzchni zakończone!', Qgis.Success, 10)
+        if self.uz_pominiete:
+            self.iface.messageBar().pushMessage(
+                'UWAGA', 'Nie rozliczono użytków: ' +
+                str(len(self.uz_pominiete)) + ' - lista w raporcie',
+                Qgis.Warning, 0)
         if getattr(self, 'brak_wlasnosci', False):
             self.iface.messageBar().pushMessage(
                 'UWAGA', SprawdzRozliczenie.KOMUNIKAT_BRAK_WLASNOSCI,
