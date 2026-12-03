@@ -56,6 +56,31 @@ def _normalizuj_nazwe(nazwa):
     return nazwa.strip().translate(_ZASTAPIENIA).replace(' ', '_')
 
 
+_RE_OW = re.compile(
+    r'[\s_]*[-–(]?\s*\b(?:(?:obszar\s+|ob?\.\s*|ob\s*)wiej\w*\.?|OW)\s*\)?\s*$',
+    re.IGNORECASE)
+_RE_M = re.compile(
+    r'(?:\s*[-–(]\s*|[\s_]+)miasto\s*\)?\s*$', re.IGNORECASE)
+_RE_M_PRZED = re.compile(
+    r'^miasto\s+(?!i\s|stołeczne\b)', re.IGNORECASE)
+# gminy, w których "Miasto" jest częścią nazwy
+_RE_NAZWA_MIASTO = re.compile(r'^(?:nowe|stare)\s+miasto$', re.IGNORECASE)
+
+
+def _nazwa_gminy(nazwa):
+    """Pełna nazwa gminy z M (miasto) / OW (obszar wiejski) na końcu:
+    'Brzesko Miasto', 'Brzesko - miasto', 'Miasto Brzesko' -> 'Brzesko_M',
+    'Brzesko - obszar wiejski' -> 'Brzesko_OW'."""
+    nazwa = nazwa.strip()
+    if _RE_NAZWA_MIASTO.match(nazwa):
+        return _normalizuj_nazwe(nazwa)
+    for wzor, dopisek in ((_RE_OW, 'OW'), (_RE_M, 'M'), (_RE_M_PRZED, 'M')):
+        trzon = wzor.sub('', nazwa)
+        if trzon != nazwa and trzon.strip():
+            return f'{_normalizuj_nazwe(trzon)}_{dopisek}'
+    return _normalizuj_nazwe(nazwa)
+
+
 class _Dialog(QDialog):
     def __init__(self, iface):
         super().__init__(iface.mainWindow())
@@ -167,7 +192,7 @@ class _Dialog(QDialog):
             baza.zamknij()
             if not wyniki:
                 return ''
-            return '_i_'.join(_normalizuj_nazwe(w[0]) for w in wyniki if w[0])
+            return '_i_'.join(_nazwa_gminy(w[0]) for w in wyniki if w[0])
         except Exception:
             return ''
 
@@ -451,7 +476,7 @@ class PrzygotujDlaTaksatora:
             baza.zamknij()
             if not wyniki:
                 return ''
-            return '_i_'.join(_normalizuj_nazwe(w[0]) for w in wyniki if w[0])
+            return '_i_'.join(_nazwa_gminy(w[0]) for w in wyniki if w[0])
         except Exception:
             return ''
 
