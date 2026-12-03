@@ -539,11 +539,12 @@ class LasR:
         self.przyg_ciec.triggered.connect(self.przygotuj_do_ciecia)
 
         self.a_usun_nadm_adr = QAction(
-            QIcon(None), "Usuń nadmiarowe adr_upul", self.iface.mainWindow()
+            QIcon(None), "Usuń pomiary poza obrębami", self.iface.mainWindow()
         )
         self.a_usun_nadm_adr.setToolTip(
-            "Usuwa z warstwy adr_upul punkty leżące poza warstwą OBR "
-            "(porównanie w PUWG 1992, kopia warstwy przed usunięciem).")
+            "Usuwa ze wszystkich warstw pomiarów (folder warstwy adr_upul) "
+            "obiekty leżące w całości poza warstwą OBR (porównanie w PUWG "
+            "1992, kopia warstw przed usunięciem).")
         self.m_rozlicz_pow.addAction(self.a_usun_nadm_adr)
         self.a_usun_nadm_adr.triggered.connect(self.usun_nadmiarowe_adr_upul)
 

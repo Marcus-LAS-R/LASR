@@ -84,8 +84,9 @@ INDEKS = {
                      dawne=['Polacz karty od taksatorów']),
     'przyg_ciec': _w('cięcie przygotuj wydzielenia rozliczenie pomiary '
                      'obręb'),
-    'a_usun_nadm_adr': _w('usuń adr_upul punkty OBR nadmiarowe poza '
-                          'obrębem czyszczenie'),
+    'a_usun_nadm_adr': _w('usuń adr_upul pomiary punkty linie OBR '
+                          'nadmiarowe poza obrębem obrębami czyszczenie',
+                          dawne=['Usuń nadmiarowe adr_upul']),
     'przyg_klep': _w('sprawdź cięcie karty pomiarowe klepanie PNSW kontrola '
                      'wydzielenia adresy',
                      dawne=['Sprawdź karty w wydzieleniach',
