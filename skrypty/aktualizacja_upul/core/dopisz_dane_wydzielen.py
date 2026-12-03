@@ -17,7 +17,13 @@ from qgis.core import (
     QgsFeature, QgsField, QgsProject, QgsSpatialIndex, QgsVectorLayer,
 )
 
+from ... import waypointy
 from ...edycja_atrybutow import zmien_atrybuty
+from ...funkcje import folder_obiektu
+from ...shp_sprawdz_polozenie_opisow import opis_punktu
+from ...znacznik_czasu import znacznik
+
+ZRODLO_WP = 'Przepisz ODDZ i WYDZ ze starych WYDZ'
 
 _QML_DIR = os.path.join(os.path.dirname(__file__), '..', '..', '..', 'qml')
 
@@ -70,6 +76,28 @@ def _warstwa_poly_bledow(cel_lyr, cel_feats, fidy, tytul):
     return dodana
 
 
+def _wiersz_wp(sekcja, geom, crs, opis, obiekt, blad):
+    return waypointy.wiersz(
+        ZRODLO_WP, sekcja, waypointy.TYP_XY,
+        waypointy.klucz_xy(geom.boundingBox(), crs.authid()), opis,
+        obiekt=obiekt, blad=blad, ksztalt=waypointy.ksztalt_wkt(geom))
+
+
+def _zapisz_waypointy(wiersze, cel_lyr):
+    """Plik dla Nawigatora w Raporty folderu obiektu. Zwraca (ścieżka albo
+    None, powód braku pliku)."""
+    kat = folder_obiektu(cel_lyr)
+    if not kat:
+        return None, 'warstwa WYDZ nie jest zapisana na dysku'
+    try:
+        sc = os.path.join(waypointy.katalog_raportow(kat),
+                          'przepisz_oddz_wydz_' + znacznik() + '.csv')
+        waypointy.zapisz(sc, wiersze)
+        return sc, ''
+    except Exception as e:
+        return None, str(e)
+
+
 def waliduj_geometrie(zrodlo_lyr, cel_lyr):
     """Kontrola geometryczna PRZED wykonaj() - kazdy punkt zrodlowy musi
     trafiac w dokladnie jeden poligon celu (nie 0 - poza WYDZ, nie >1 -
@@ -79,8 +107,9 @@ def waliduj_geometrie(zrodlo_lyr, cel_lyr):
     ktorego punktu dane wpisac).
 
     Returns:
-        Dict z kluczem 'ok'. Gdy False - dodatkowo 'komunikat' (str), a
-        warstwy bledow sa juz dodane do projektu.
+        Dict z kluczem 'ok'. Gdy False - dodatkowo 'komunikat' (str) i
+        'waypointy_sc' (plik dla Nawigatora albo None), a warstwy bledow
+        sa juz dodane do projektu.
     """
     zrodlo_feats = {f.id(): f for f in zrodlo_lyr.getFeatures()}
     cel_feats = {f.id(): f for f in cel_lyr.getFeatures()}
@@ -122,6 +151,7 @@ def waliduj_geometrie(zrodlo_lyr, cel_lyr):
         return {'ok': True}
 
     czesci = []
+    wiersze_wp = []
     crs = zrodlo_lyr.crs()
 
     if 'poza_cel' in bledy:
@@ -130,6 +160,11 @@ def waliduj_geometrie(zrodlo_lyr, cel_lyr):
         _warstwa_pkt_bledow(
             crs, 'Przepisz ODDZ/WYDZ - punkty poza WYDZ', pkty)
         czesci.append(f"{len(bledy['poza_cel'])} punkt(ów) poza WYDZ")
+        for fid in bledy['poza_cel']:
+            zf = zrodlo_feats[fid]
+            wiersze_wp.append(_wiersz_wp(
+                'Punkty poza WYDZ', zf.geometry(), crs, '',
+                f'stary punkt {opis_punktu(zf)}', 'Poza wydzieleniami WYDZ'))
 
     if 'niejednoznaczne' in bledy:
         pkty = [(zrodlo_feats[fid].geometry(), 'nakładające się WYDZ')
@@ -139,6 +174,12 @@ def waliduj_geometrie(zrodlo_lyr, cel_lyr):
         czesci.append(
             f"{len(bledy['niejednoznaczne'])} punkt(ów) leży na więcej niż "
             "jednym WYDZ (nakładające się wydzielenia)")
+        for fid in bledy['niejednoznaczne']:
+            zf = zrodlo_feats[fid]
+            wiersze_wp.append(_wiersz_wp(
+                'Punkty na kilku WYDZ', zf.geometry(), crs, '',
+                f'stary punkt {opis_punktu(zf)}',
+                f'Leży na {len(trafienia[fid])} nakładających się WYDZ'))
 
     if 'dublety_cel' in bledy:
         _warstwa_poly_bledow(
@@ -148,13 +189,31 @@ def waliduj_geometrie(zrodlo_lyr, cel_lyr):
             f"{len(bledy['dublety_cel'])} wydzielenie(a) WYDZ mają więcej "
             f"niż 1 trafiający punkt ({len(bledy['dublety_pkt'])} "
             "punkt(ów) łącznie)")
+        for cfid in bledy['dublety_cel']:
+            geom = cel_feats[cfid].geometry()
+            punkty = sorted(
+                (opis_punktu(zrodlo_feats[z]) for z in wg_cel[cfid]),
+                key=waypointy.klucz_naturalny)
+            wiersze_wp.append(_wiersz_wp(
+                'Dublety (poligony)', geom, cel_lyr.crs(),
+                f'pow. {geom.area() / 10000:.2f} ha',
+                f'WYDZ {opis_punktu(cel_feats[cfid])}',
+                f'Kilka starych punktów ({len(punkty)}): ' +
+                ', '.join(punkty)))
+
+    waypointy_sc, powod = _zapisz_waypointy(wiersze_wp, cel_lyr)
 
     komunikat = (
         'Znaleziono błędy do poprawy:\n- ' + '\n- '.join(czesci) +
         '\n\nSzczegóły w dodanych warstwach memory. Popraw dane i uruchom '
         'ponownie.'
     )
-    return {'ok': False, 'komunikat': komunikat}
+    if waypointy_sc:
+        komunikat += '\n\nLista błędów zostanie wczytana do Nawigatora.'
+    else:
+        komunikat += f'\n\nNie zapisano listy dla Nawigatora: {powod}.'
+    return {'ok': False, 'komunikat': komunikat,
+            'waypointy_sc': waypointy_sc}
 
 
 def _etykieta_obiektu(f):

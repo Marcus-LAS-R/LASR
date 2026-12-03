@@ -691,10 +691,36 @@ class NawigatorDock(QDockWidget):
             except Exception:
                 pass
 
+    def _ksztalt_xy(self, wiersz, prostokat, crs):
+        """(geometria do mrugania, warstwa, fid) dla klucza XY. Kształt
+        z pliku; w starszych plikach (bez kształtu) - obiekt o tym samym
+        prostokącie z warstw WYDZ/Ls/działek; ostatecznie prostokąt.
+        warstwa i fid = None, gdy obiektu nie ma w warstwach."""
+        geom = QgsGeometry.fromWkt(wiersz.get('ksztalt') or '')
+        warstwa, fid = None, None
+        for cbo in (self.cbo_wydz, self.cbo_ls, self.cbo_dz):
+            lyr = cbo.currentLayer()
+            if lyr is None or lyr.crs() != crs:
+                continue
+            for f in lyr.getFeatures(QgsFeatureRequest().setFilterRect(
+                    prostokat.buffered(0.02))):
+                b = f.geometry().boundingBox()
+                if max(abs(b.xMinimum() - prostokat.xMinimum()),
+                       abs(b.yMinimum() - prostokat.yMinimum()),
+                       abs(b.xMaximum() - prostokat.xMaximum()),
+                       abs(b.yMaximum() - prostokat.yMaximum())) < 0.02:
+                    warstwa, fid = lyr, f.id()
+                    if geom.isNull() or geom.isEmpty():
+                        geom = QgsGeometry(f.geometry())
+                    return geom, warstwa, fid
+        if geom.isNull() or geom.isEmpty():
+            geom = QgsGeometry.fromRect(prostokat)
+        return geom, warstwa, fid
+
     def _pokaz_xy(self, wiersz):
         """Klucz XY (waypointy.klucz_xy): przybliża/przesuwa mapę do
-        prostokąta (punkt - z marginesem 50 m) i miga nim, bez szukania
-        obiektu w warstwie."""
+        prostokąta (punkt - skala 1:2000) i miga kształtem obiektu
+        (_ksztalt_xy)."""
         rozbity = waypointy.rozbij_klucz_xy(wiersz['klucz'])
         if rozbity is None:
             self.iface.messageBar().pushMessage(
@@ -717,7 +743,10 @@ class NawigatorDock(QDockWidget):
                 if not self.rad_pan.isChecked():
                     canvas.zoomScale(2000)
             else:
-                geom = QgsGeometry.fromRect(prostokat)
+                geom, warstwa, fid = self._ksztalt_xy(
+                    wiersz, prostokat, crs)
+                if fid is not None and self.chk_zaznacz.isChecked():
+                    warstwa.selectByIds([fid])
                 prostokat_mapy = tr.transformBoundingBox(prostokat)
                 if self.rad_pan.isChecked():
                     canvas.setCenter(prostokat_mapy.center())

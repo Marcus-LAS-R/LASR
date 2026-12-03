@@ -18,7 +18,7 @@ Nawigatora błędów w Raporty folderu obiektu."""
 import os
 
 from qgis.core import (
-    Qgis, QgsFeature, QgsField, QgsMessageLog, QgsProject, QgsRectangle,
+    Qgis, QgsFeature, QgsField, QgsGeometry, QgsMessageLog, QgsProject,
     QgsVectorLayer,
 )
 from PyQt5.QtCore import QVariant
@@ -131,12 +131,13 @@ class SprawdzGrupe:
 
     # ------------------------------------------------------ pomocnicze
 
-    def _wp_xy(self, sekcja, prostokat, crs, opis, kopiuj='', obiekt='',
+    def _wp_xy(self, sekcja, geom, crs, opis, kopiuj='', obiekt='',
                blad=''):
         self.wiersze_wp.append(waypointy.wiersz(
             TYTUL, sekcja, waypointy.TYP_XY,
-            waypointy.klucz_xy(prostokat, crs.authid()), opis, kopiuj,
-            obiekt=obiekt, blad=blad))
+            waypointy.klucz_xy(geom.boundingBox(), crs.authid()), opis,
+            kopiuj, obiekt=obiekt, blad=blad,
+            ksztalt=waypointy.ksztalt_wkt(geom)))
 
     def _wp_adres(self, sekcja, adres, opis, blad=''):
         self.wiersze_wp.append(waypointy.wiersz(
@@ -248,7 +249,7 @@ class SprawdzGrupe:
             opis = 'na kilku grupach LS: ' + ', '.join(sorted(grupy))
             bledy.append((fw, 'wydzielenie na kilku grupach LS', grupy))
             self._wp_xy('WYDZ na kilku grupach LS',
-                        fw.geometry().boundingBox(), wydz.crs(), '',
+                        fw.geometry(), wydz.crs(), '',
                         str(fw['ADR_LES']),
                         obiekt=''.join(str(fw['ADR_LES']).split()),
                         blad='Wydzielenie na kilku grupach LS: ' +
@@ -261,7 +262,7 @@ class SprawdzGrupe:
             opis = f'grupa w adresie {gw}, w LS {", ".join(sorted(grupy))}'
             bledy.append((fw, 'grupa WYDZ inna niż LS', grupy))
             self._wp_xy('Grupa WYDZ inna niż LS',
-                        fw.geometry().boundingBox(), wydz.crs(), '',
+                        fw.geometry(), wydz.crs(), '',
                         str(fw['ADR_LES']),
                         obiekt=''.join(str(fw['ADR_LES']).split()),
                         blad=f'Grupa w adresie {gw}, w LS '
@@ -304,18 +305,14 @@ class SprawdzGrupe:
             plan[klucz] = sorted(plan[klucz], key=lambda x: nat(x[0]))
         plan['bez_pary'] = sorted(plan['bez_pary'], key=nat)
 
-        def prostokat(adres_graf):
-            """bbox wydzieleń grafiki o adresie albo (dla ODDZ) prefiksie."""
-            r = None
+        def ksztalt(adres_graf):
+            """Kształt wydzieleń grafiki o adresie albo (dla ODDZ) prefiksie."""
+            geomy_adr = []
             for a, geomy in graf.items():
                 if a == adres_graf or (adres_graf.endswith('-    -  ') and
                                        a[:18] == adres_graf[:18]):
-                    for g in geomy:
-                        if r is None:
-                            r = QgsRectangle(g.boundingBox())
-                        else:
-                            r.combineExtentWith(g.boundingBox())
-            return r
+                    geomy_adr += geomy
+            return QgsGeometry.unaryUnion(geomy_adr) if geomy_adr else None
 
         self.raport += [
             f'Rekordy WYDZIEL/ODDZ zgodne z grafiką: {plan["zgodne"]}',
@@ -326,7 +323,7 @@ class SprawdzGrupe:
                            f'zmian, do wyjaśnienia): {len(plan["kolizje"])}')
         for s, n in plan['kolizje']:
             self.raport.append(f'  {s}  ->  {n}')
-            r = prostokat(n)
+            r = ksztalt(n)
             if r is not None:
                 self._wp_xy('Kolizje adresów', r, wydz.crs(),
                             f'{s} -> {n}', n,
@@ -336,7 +333,7 @@ class SprawdzGrupe:
         self.raport.append(f'Niejednoznaczne: {len(plan["niejednoznaczne"])}')
         for s, kand in plan['niejednoznaczne']:
             self.raport.append(f'  {s}  ->  {", ".join(kand)}')
-            r = prostokat(kand[0])
+            r = ksztalt(kand[0])
             if r is not None:
                 self._wp_xy('Niejednoznaczne', r, wydz.crs(),
                             'kandydaci: ' + ', '.join(kand), s,

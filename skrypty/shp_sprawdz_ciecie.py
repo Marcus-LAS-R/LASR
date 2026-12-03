@@ -53,7 +53,8 @@ class SprawdzCiecie:
         self.wiersze_wp.append(waypointy.wiersz(
             ZRODLO_WP, sekcja, waypointy.TYP_XY,
             waypointy.klucz_xy(geom.boundingBox(), crs.authid()),
-            opis_wp, do_skopiowania, obiekt=obiekt, blad=blad))
+            opis_wp, do_skopiowania, obiekt=obiekt, blad=blad,
+            ksztalt=waypointy.ksztalt_wkt(geom)))
 
     def zapisz_waypointy(self):
         """Wyniki raport_rozbieznosci/sprawdz_pnsw jako plik dla Nawigatora

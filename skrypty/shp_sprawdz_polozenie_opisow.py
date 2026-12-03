@@ -116,7 +116,8 @@ class SprawdzPolozenieOpisow:
         self.wiersze_wp.append(waypointy.wiersz(
             ZRODLO_WP, sekcja, waypointy.TYP_XY,
             waypointy.klucz_xy(geom.boundingBox(), crs.authid()),
-            opis_wp, do_skopiowania, obiekt=obiekt, blad=blad))
+            opis_wp, do_skopiowania, obiekt=obiekt, blad=blad,
+            ksztalt=waypointy.ksztalt_wkt(geom)))
 
     def _zapisz_waypointy(self, wydz):
         """Plik dla Nawigatora w Raporty folderu obiektu (przy bazie)."""

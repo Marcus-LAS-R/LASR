@@ -13,8 +13,11 @@ import tempfile
 
 NAGLOWEK = [
     'zrodlo', 'sekcja', 'typ_klucza', 'klucz', 'opis', 'do_skopiowania',
-    'status', 'data_oznaczenia', 'obiekt', 'blad',
+    'status', 'data_oznaczenia', 'obiekt', 'blad', 'ksztalt',
 ]
+
+# WKT dużego wydzielenia przekracza domyślny limit pola csv (128 KB)
+csv.field_size_limit(2 ** 31 - 1)
 
 
 def katalog_raportow(katalog_bazy):
@@ -27,7 +30,7 @@ def katalog_raportow(katalog_bazy):
 
 
 def wiersz(zrodlo, sekcja, typ_klucza, klucz, opis, do_skopiowania='',
-           obiekt='', blad=''):
+           obiekt='', blad='', ksztalt=''):
     """Buduje jeden świeży wiersz waypointów (bez oznaczenia).
 
     obiekt: czego dotyczy błąd, czytelnie (adres leśny, działka, Ls,
@@ -35,6 +38,8 @@ def wiersz(zrodlo, sekcja, typ_klucza, klucz, opis, do_skopiowania='',
     blad: krótki opis błędu ("Brak Ls w grafice", kilka uwag rozdzielonych
     " | " - w Nawigatorze w osobnych liniach) - pole "Błąd"; pusty ->
     nazwa sekcji.
+    ksztalt: WKT obiektu w układzie klucza XY (ksztalt_wkt) - Nawigator
+    mruga nim zamiast prostokąta; pusty -> prostokąt z klucza.
     opis: szczegóły (wartości, powierzchnie...) - w Nawigatorze pod
     przyciskiem "i".
     do_skopiowania: opcjonalna wartość do wklejenia wprost w atrybut
@@ -52,6 +57,7 @@ def wiersz(zrodlo, sekcja, typ_klucza, klucz, opis, do_skopiowania='',
         'data_oznaczenia': '',
         'obiekt': str(obiekt),
         'blad': str(blad),
+        'ksztalt': str(ksztalt),
     }
 
 
@@ -67,6 +73,14 @@ def klucz_xy(prostokat, crs_authid):
     return '{}|{:.2f},{:.2f},{:.2f},{:.2f}'.format(
         crs_authid, prostokat.xMinimum(), prostokat.yMinimum(),
         prostokat.xMaximum(), prostokat.yMaximum())
+
+
+def ksztalt_wkt(geom):
+    """WKT geometrii (QgsGeometry) do pola "ksztalt"; punkt i pusta
+    geometria - '' (klucz XY wystarcza)."""
+    if geom is None or geom.isEmpty() or geom.boundingBox().isEmpty():
+        return ''
+    return geom.asWkt(2)
 
 
 def rozbij_klucz_xy(klucz):

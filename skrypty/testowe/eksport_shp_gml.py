@@ -22,7 +22,8 @@ liczba obiektow i liczba plikow, w ktorych warstwa wystepuje. Rozne pliki
 moga miec rozny zestaw warstw i rozny zapis nazwy (prefiks przestrzeni
 nazw, wielkosc liter) - nazwy sa porownywane po normalizacji, a dla kazdego
 pliku zapamietywana jest jego faktyczna nazwa warstwy, pod ktora eksport
-ja otwiera. Warstwy z 0 obiektow nie sa pokazywane. Warstwy znane
+ja otwiera. Warstwy z 0 obiektow
+i warstwy bez geometrii (wyszedlby sam DBF) nie sa pokazywane. Warstwy znane
 (WARSTWY_ZNANE) dostaja czytelne etykiety/nazwy wyjsciowe; dzialki i
 kontury sa domyslnie zaznaczone.
 
@@ -142,6 +143,13 @@ def wykryj_warstwy_pliku(sciezka_gml):
             if liczba < 0:
                 liczba = sum(1 for _ in lyr)
             ma_geom = lyr.GetGeomType() != ogr.wkbNone
+            typ = ogr.GT_Flatten(lyr.GetGeomType())
+            if typ == ogr.wkbUnknown:
+                # typ nieznany - moze nie byc ani jednej geometrii
+                lyr.ResetReading()
+                ma_geom = any(
+                    f.GetGeometryRef() is not None and
+                    not f.GetGeometryRef().IsEmpty() for f in lyr)
             wynik.append((lyr.GetName(), liczba, ma_geom))
         return wynik
     finally:
@@ -510,12 +518,11 @@ class EksportSHPzGML(QDialog):
         self.etykieta_pusta.setVisible(not definicje)
         if not definicje:
             self.etykieta_pusta.setText(
-                'W plikach GML nie znaleziono zadnej niepustej warstwy.')
+                'W plikach GML nie znaleziono zadnej niepustej warstwy '
+                'z geometria.')
         for klucz, d in definicje.items():
             opis = '%s  —  %d ob., w %d z %d plik(ow)' % (
                 d['etykieta'], d['obiekty'], len(d['pliki']), liczba_plikow)
-            if not d['ma_geom']:
-                opis += '  (bez geometrii - tylko DBF)'
             cb = QCheckBox(opis)
             cb.setChecked(d['domyslnie'])
             self.layout_warstw.addWidget(cb)
@@ -547,10 +554,17 @@ class EksportSHPzGML(QDialog):
         finally:
             QApplication.restoreOverrideCursor()
 
+        # bez geometrii wyszedlby sam DBF - nie do wyboru
+        wszystkich = len(definicje)
+        definicje = {k: d for k, d in definicje.items() if d['ma_geom']}
+        pominieto = wszystkich - len(definicje)
+
         self._zbuduj_checkboxy(definicje, liczba_plikow)
         self.skanowany_folder = os.path.normcase(os.path.abspath(katalog))
         status = ('Znaleziono %d folder(ow), %d plik(ow) .gml, %d warstw(y).'
                   % (len(foldery), liczba_plikow, len(definicje)))
+        if pominieto:
+            status += ' Pominieto %d bez geometrii.' % pominieto
         if bledy:
             status += ' Nie odczytano %d plik(ow) - szczegoly w Dzienniku ' \
                       'komunikatow (Las-R).' % len(bledy)

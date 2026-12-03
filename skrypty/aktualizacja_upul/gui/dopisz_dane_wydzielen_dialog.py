@@ -48,6 +48,7 @@ class DopiszDaneWydzielenDialog(QDialog):
         self.setMinimumSize(480, 160)
         self._zrodla = []
         self._cele = []
+        self.waypointy_sc = None  # błędy dla Nawigatora
         self._build_ui()
         self._wczytaj_warstwy()
 
@@ -124,6 +125,10 @@ class DopiszDaneWydzielenDialog(QDialog):
         walidacja = logika.waliduj_geometrie(zrodlo, cel)
         if not walidacja['ok']:
             QMessageBox.warning(self, "Popraw dane", walidacja['komunikat'])
+            self.waypointy_sc = walidacja['waypointy_sc']
+            if self.waypointy_sc:
+                # okno blokowałoby mapę - poprawki z Nawigatora, potem ponownie
+                self.reject()
             return
 
         pola_dopisywane = _POLA_DOPISYWANE

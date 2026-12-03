@@ -38,10 +38,12 @@ def uruchom_dopisz_dane_wydzielen(iface):
     by location", zapisujący wynik od razu do wskazanej warstwy WYDZ.
 
     Osobna pozycja menu — działa na warstwach z TOC bieżącego projektu,
-    nie wymaga pliku .mdb.
+    nie wymaga pliku .mdb. Zwraca ścieżkę pliku błędów dla Nawigatora albo
+    None.
     """
     dialog = DopiszDaneWydzielenDialog(parent=iface.mainWindow())
     dialog.exec_()
+    return dialog.waypointy_sc
 
 
 def uruchom_utworz_klon_txt(iface):

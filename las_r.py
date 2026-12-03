@@ -2268,7 +2268,8 @@ class LasR:
         utworz_baze_z_gml.uruchom(self.iface)
 
     def dopisz_dane_do_wydzielen(self):
-        aktualizacja_upul.uruchom_dopisz_dane_wydzielen(self.iface)
+        self.wczytaj_do_nawigatora(
+            aktualizacja_upul.uruchom_dopisz_dane_wydzielen(self.iface))
 
     def utworz_adrles_stare_wydz(self):
         shp_adr_les.ZaadresujStareWydz(self.iface)
