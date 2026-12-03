@@ -188,32 +188,19 @@ def synchronizuj_wydz(iface):
         )
         return True
 
-    tresc = ''
+    # HTML - czerwone ostrzeżenie przy usuwaniu wszystkich wydzieleń
+    akapity = []
     if pary_grupa:
-        tresc += (
-            'W bazie znaleziono ' + str(len(pary_grupa)) + ' wydzieleń, '
-            'których adres różni się od warstwy WYŁĄCZNIE grupą '
-            '(leśnictwem) - zostanie on nadpisany adresem z warstwy.\n\n'
-        )
+        akapity.append('Adresy z poprawioną grupą: ' +
+                       str(len(pary_grupa)) + '.')
     if brak_baza:
-        tresc += (
-            'W bazie znaleziono ' + str(len(brak_baza)) + ' wydzieleń, '
-            'których nie ma już w zaznaczonej warstwie.\n\n'
-            'Te wydzielenia zostaną TRWALE USUNIĘTE z bazy, wraz z '
-            'powiązanymi rekordami (gatunki, zabiegi, błędy itd.), oraz '
-            'opróżnionymi przez to oddziałami/leśnictwami.\n\n'
-        )
+        akapity.append('Zostanie usunięte ' + str(len(brak_baza)) + ' z ' +
+                       str(len(f_arod)) + ' wydzieleń.')
         if len(brak_baza) == len(f_arod):
-            tresc += (
-                'UWAGA: to jest CAŁA zawartość wydzieleń w bazie (100%) - '
-                'sprawdź, czy wskazano właściwą warstwę/bazę!\n\n'
-            )
-    tresc += (
-        'Przed zmianami zostanie zrobiona kopia bazy i warstwy WYDZ w '
-        'folderze Kopie_manipulacyjne (w katalogu bazy), ale tej operacji '
-        'nie da się wycofać inaczej, niż przywracając tę kopię.\n\n'
-        'Czy na pewno kontynuować?'
-    )
+            akapity.append('<span style="color:red"><b>To są wszystkie '
+                           'wydzielenia w bazie!</b></span>')
+    akapity.append('Czy na pewno kontynuować?')
+    tresc = '<p>' + '</p><p>'.join(akapity) + '</p>'
 
     odp = QMessageBox.question(
         iface.mainWindow(),

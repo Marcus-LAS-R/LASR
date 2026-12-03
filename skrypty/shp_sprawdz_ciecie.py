@@ -34,6 +34,21 @@ def _pusty(wartosc):
     return str(wartosc).strip().upper() in ('', 'NONE', 'NULL')
 
 
+def _bez_powtorzen(karty):
+    """Kilka punktow z tym samym numerem (ODDZ i WYDZ) w jednym wydzieleniu
+    to jedna karta. Karty bez pelnego numeru zostaja wszystkie - nie wiadomo,
+    czy to ta sama karta."""
+    wynik, byly = [], set()
+    for karta in karty:
+        nr = (karta[0], karta[1])
+        if not karta[3]:
+            if nr in byly:
+                continue
+            byly.add(nr)
+        wynik.append(karta)
+    return wynik
+
+
 class SprawdzCiecie:
     def __init__(self, iface):
         self.iface = iface
@@ -181,12 +196,13 @@ class SprawdzCiecie:
                     self.l_pkt_przec.append(it)
                     # 4. element: karta bez pelnego numeru (puste ODDZ
                     # lub WYDZ) - raport kart do klepania ja pomija
-                    self.slkart[feat.id()] += [[str(fk['oddz']),
-                                                str(fk['wydz']),
+                    self.slkart[feat.id()] += [[str(fk['oddz']).strip(),
+                                                str(fk['wydz']).strip(),
                                                 str(feat['ADR_LES']),
                                                 _pusty(fk['oddz']) or
                                                 _pusty(fk['wydz']),
                                                 ]]
+            self.slkart[feat.id()] = _bez_powtorzen(self.slkart[feat.id()])
 
     def raport_spis_kart(self):
         rozszerzenie = '*.mdb' if platform.system()[:3] == 'Win' \
