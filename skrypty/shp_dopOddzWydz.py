@@ -6,6 +6,11 @@ from PyQt5.QtCore import QVariant
 from .funkcje import wybierz_warstwe_z_kandydatow
 from .funkcje import aktywna_warstwa_wektorowa
 from .funkcje import warstwy_o_nazwie
+from .funkcje import folder_obiektu
+from .znacznik_czasu import znacznik
+from . import waypointy
+
+ZRODLO_WP = 'Dopisz ODDZ do WYDZ'
 
 _PUSTE_WARTOSCI = ('', ' ', 'NULL', None)
 
@@ -54,7 +59,61 @@ def _zglos_puste(iface, puste):
     return True
 
 
+def _warstwa_bledow(nazwa, crs, geometrie):
+    """Warstwa tymczasowa z czerwonym obrysem (pole ID) dodana do TOC."""
+    lyr = QgsVectorLayer(
+        'MultiPolygon?crs=' + crs.authid(), nazwa, 'memory')
+    dp = lyr.dataProvider()
+    dp.addAttributes([QgsField('ID', QVariant.Int)])
+    lyr.updateFields()
+    fs = []
+    for i, geom in enumerate(geometrie):
+        feat = QgsFeature(lyr.fields())
+        feat.setGeometry(geom)
+        feat['ID'] = i
+        fs.append(feat)
+    dp.addFeatures(fs)
+    lyr = QgsProject.instance().addMapLayer(lyr)
+    lyr.loadNamedStyle(os.path.join(
+        os.path.dirname(__file__), '..', 'qml', 'poly_red_outline.qml'))
+    return lyr
+
+
+def _wiersz_wp(sekcja, geom, crs, opis, do_skopiowania, obiekt, blad):
+    return waypointy.wiersz(
+        ZRODLO_WP, sekcja, waypointy.TYP_XY,
+        waypointy.klucz_xy(geom.boundingBox(), crs.authid()),
+        opis, do_skopiowania, obiekt=obiekt, blad=blad,
+        ksztalt=waypointy.ksztalt_wkt(geom))
+
+
+def _adres_lesny(feat):
+    if 'ADR_LES' not in feat.fields().names() or _puste(feat['ADR_LES']):
+        return ''
+    return str(feat['ADR_LES']).strip()
+
+
+def _zapisz_waypointy(iface, wydz, wiersze):
+    """Plik dla Nawigatora w Raporty folderu obiektu; ścieżka albo None."""
+    if not wiersze:
+        return None
+    kat = folder_obiektu(wydz)
+    if not kat:
+        return None
+    try:
+        sc = os.path.join(waypointy.katalog_raportow(kat),
+                          'dopisz_oddz_wydz_' + znacznik() + '.csv')
+        waypointy.zapisz(sc, wiersze)
+        return sc
+    except Exception as e:
+        iface.messageBar().pushWarning(
+            'Nawigator', 'Nie udało się zapisać pliku waypointów: ' + str(e))
+        return None
+
+
 def dopOddzWydz(iface, oddz=False):  # noqa
+    """Zwraca ścieżkę pliku błędów dla Nawigatora (wydzielenia przecinające
+    ODDZ, poza ODDZ, oddziały z >87 wydzieleniami) albo None."""
     QgsMessageLog.logMessage(
         '------ DOPISZ WYDZIELENIA DO ODDZIAŁÓW --------- ',
         'Las-R',
@@ -168,6 +227,7 @@ def dopOddzWydz(iface, oddz=False):  # noqa
     fnm = wydz.dataProvider().fieldNameMap()
     f_przec = []
     f_dop = []  # tablica z juz dopisanymi id wydzielen
+    udzialy = {}  # {fid wydz: [(nr oddz, udzial pow.), ...]}
     dopisano = 0
     wydz.startEditing()
     for foddz in oddz.getFeatures():
@@ -177,6 +237,9 @@ def dopOddzWydz(iface, oddz=False):  # noqa
             if sl_wydz[idk].geometry().intersects(foddz.geometry()):
                 inter = sl_wydz[idk].geometry().intersection(foddz.geometry())
                 if inter.area() > 0:
+                    udzialy.setdefault(idk, []).append((
+                        str(foddz['ODDZ']),
+                        inter.area() / sl_wydz[idk].geometry().area()))
                     if abs(inter.area() /
                            sl_wydz[idk].geometry().area()) >= 0.99:
                         if idk not in f_dop:
@@ -224,40 +287,15 @@ def dopOddzWydz(iface, oddz=False):  # noqa
             10
         )
 
-        polyLyr = QgsVectorLayer(
-                "MultiPolygon?crs=epsg:2180",
-                "WYDZ_przecinające_ODDZ",
-                "memory")
-
-        polylyr_dp = polyLyr.dataProvider()
-        polyLyr.startEditing()
-        polylyr_dp.addAttributes([
-            QgsField("ID", QVariant.Int),
-        ])
-        polyLyr.updateFields()
-
-        fs = []
-        for i, it in enumerate(f_przec):
-            feat = QgsFeature()
-            feat.setGeometry(it.geometry())
-            feat.setFields(polyLyr.fields())
-            feat['ID'] = i
-            fs.append(feat)
-
-        polylyr_dp.addFeatures(fs)
-        polyLyr.commitChanges()
-        lyr = QgsProject.instance().addMapLayer(polyLyr)
-
-        plug = os.path.dirname(__file__)
-        lyr.loadNamedStyle(os.path.join(
-            plug, '..', 'qml', 'poly_red_outline.qml'))
+        _warstwa_bledow('WYDZ_przecinające_ODDZ', wydz.crs(),
+                        [x.geometry() for x in f_przec])
         oke = False
 
     # dodaj warstwe z oddzialami z za duza liczba wydzielen
     licz_wydz = [x[1] for x in sl_licz.values() if x[0] > 87]
     if len(licz_wydz):
         opolyLyr = QgsVectorLayer(
-                "MultiPolygon?crs=epsg:2180",
+                "MultiPolygon?crs=" + oddz.crs().authid(),
                 "ODDZ_za_duzo_wydzielen",
                 "memory")
 
@@ -280,6 +318,50 @@ def dopOddzWydz(iface, oddz=False):  # noqa
         )
         oke = False
 
+    # wydzielenia, ktore w zadnym oddziale nie maja wiecej niz 1% pow.
+    id_przec = {x.id() for x in f_przec}
+    poza = [fid for fid, f in sl_wydz.items()
+            if fid not in f_dop and fid not in id_przec and
+            not f.geometry().isEmpty()]
+    if poza:
+        _warstwa_bledow('WYDZ_poza_ODDZ', wydz.crs(),
+                        [sl_wydz[x].geometry() for x in poza])
+        iface.messageBar().pushMessage(
+            'WYDZ POZA ODDZ',
+            f'{len(poza)} wydzieleń leży poza oddziałami - do TOC dodano '
+            'warstwę WYDZ_poza_ODDZ',
+            Qgis.Warning,
+            10
+        )
+        oke = False
+
+    # wyniki dla Nawigatora bledow
+    wiersze = []
+    for fw in f_przec:
+        adr = _adres_lesny(fw)
+        czesci = sorted(udzialy.get(fw.id(), []), key=lambda x: -x[1])
+        wiersze.append(_wiersz_wp(
+            'WYDZ_przecinające_ODDZ', fw.geometry(), wydz.crs(),
+            f'pow. {fw.geometry().area() / 10000:.2f} ha', adr,
+            f'WYDZ {adr or "fid " + str(fw.id())}',
+            'Przecina granice oddziałów: ' + ', '.join(
+                f'{nr} ({u * 100:.0f}%)' for nr, u in czesci)))
+    for fid in poza:
+        fw = sl_wydz[fid]
+        adr = _adres_lesny(fw)
+        wiersze.append(_wiersz_wp(
+            'WYDZ_poza_ODDZ', fw.geometry(), wydz.crs(),
+            f'pow. {fw.geometry().area() / 10000:.2f} ha', adr,
+            f'WYDZ {adr or "fid " + str(fid)}',
+            'Poza oddziałami warstwy ' + oddz.name()))
+    for adr, (ile, fo) in sl_licz.items():
+        if ile > 87:
+            wiersze.append(_wiersz_wp(
+                'ODDZ_za_duzo_wydzielen', fo.geometry(), oddz.crs(),
+                adr, str(fo['ODDZ']), f'ODDZ {fo["ODDZ"]}',
+                f'{ile} wydzieleń (więcej niż 87)'))
+    waypointy_sc = _zapisz_waypointy(iface, wydz, wiersze)
+
     if oke:
         iface.messageBar().pushMessage(
             'OK',
@@ -294,3 +376,4 @@ def dopOddzWydz(iface, oddz=False):  # noqa
         'Las-R',
         Qgis.Info
     )
+    return waypointy_sc

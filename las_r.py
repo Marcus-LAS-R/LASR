@@ -2167,7 +2167,7 @@ class LasR:
         shp_adr_les.Zaadresuj(self.iface)
 
     def dopisz_wydz_w_oddz(self):
-        shp_dopOddzWydz.dopOddzWydz(self.iface)
+        self.wczytaj_do_nawigatora(shp_dopOddzWydz.dopOddzWydz(self.iface))
 
     def dopisz_wydz_w_oddz_wybierz(self):
         """Jak dopisz_wydz_w_oddz, ale zawsze każe wskazać warstwę ODDZ w
@@ -2189,7 +2189,8 @@ class LasR:
             return
 
         oddz = kandydaci[nazwy.index(wybor)]
-        shp_dopOddzWydz.dopOddzWydz(self.iface, oddz=oddz)
+        self.wczytaj_do_nawigatora(
+            shp_dopOddzWydz.dopOddzWydz(self.iface, oddz=oddz))
 
     def przygotuj_do_ciecia(self):
         shp_przygCiecie.przygotuj_wydz_do_ciecia(self.iface)
