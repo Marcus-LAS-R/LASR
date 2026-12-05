@@ -83,6 +83,7 @@ from .skrypty import (
     baza_polacz,
     shp_sprawdz_ciecie,
     shp_usun_nadmiarowe_adr_upul,
+    shp_usun_stare_adresy,
     opis_taksacyjny,
     shp_sprawdz_polozenie_opisow,
     shp_atlasuj_auto,
@@ -847,6 +848,19 @@ class LasR:
             self.sprawdz_polozenie_opisow)
 
         self.m_aktualizacja_upul.addSeparator()
+
+        self.a_usun_stare_adresy = QAction(
+            QIcon(None), "Usuń nadmiarowe stare adresy",
+            self.iface.mainWindow()
+        )
+        self.a_usun_stare_adresy.setToolTip(
+            "Usuwa punkty WYDZ_PKT_stare z wydzieleń, na których jest już "
+            "karta adr_upul z pomiarów. Najpierw sprawdza, czy żadne "
+            "wydzielenie nie ma więcej niż jednej karty adr_upul - jeśli "
+            "ma, nic nie usuwa i pokazuje błędy w Nawigatorze. Kopia "
+            "warstwy przed usunięciem.")
+        self.m_aktualizacja_upul.addAction(self.a_usun_stare_adresy)
+        self.a_usun_stare_adresy.triggered.connect(self.usun_stare_adresy)
 
         self.a_dopisz_dane_wydz = QAction(
             QIcon(None), "Przepisz ODDZ i WYDZ ze starych WYDZ",
@@ -2267,6 +2281,10 @@ class LasR:
 
     def utworz_baze_gml(self):
         utworz_baze_z_gml.uruchom(self.iface)
+
+    def usun_stare_adresy(self):
+        self.wczytaj_do_nawigatora(
+            shp_usun_stare_adresy.usun_stare_adresy(self.iface))
 
     def dopisz_dane_do_wydzielen(self):
         self.wczytaj_do_nawigatora(

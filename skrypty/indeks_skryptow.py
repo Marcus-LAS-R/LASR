@@ -167,6 +167,8 @@ INDEKS = {
         'adr_upul WYDZ_PKT_stare PNSW kontrola',
         dawne=['Sprawdź położenie warstw opisowych',
                'Sprawdź położenie warstw punktowych (opisów)']),
+    'a_usun_stare_adresy': _w('usuń nadmiarowe stare adresy WYDZ_PKT_stare adr_upul '
+                              'pomiary karty punkty wiele kart kontrola'),
     'a_dopisz_dane_wydz': _w('przepisz ODDZ WYDZ stare wydzielenia punkty '
                              'uzupełnij dane',
                              dawne=['Dopisz dane do wydzieleń']),
