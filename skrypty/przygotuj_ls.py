@@ -105,6 +105,14 @@ class PrzygotujLs(object):
         self.iface.messageBar().pushMessage(
             'OK', 'Przetworzono warstwę KLU!', Qgis.Success, 10
         )
+        bez_klas = getattr(self.a, 'bez_klas_dzkat', [])
+        if bez_klas:
+            tresc = ('Działki bez klasoużytków w bazie (tylko pole ewid., '
+                     'LS nie przygotowany): %d - %s' % (
+                         len(bez_klas), ', '.join(bez_klas[:10]) +
+                         (' ...' if len(bez_klas) > 10 else '')))
+            self.iface.messageBar().pushWarning('Uwaga', tresc)
+            QgsMessageLog.logMessage(tresc, 'Las-R', Qgis.Warning)
 
         QgsMessageLog.logMessage(
             '\n-----[ KONIEC ]-----', 'Las-R', Qgis.Info
@@ -239,6 +247,8 @@ class AnalizujKlus(object):
         bazy w tym samym katalogu) - patrz sprawdz_warunki."""
         self.uzytki = []
         self.wlasnosci = []
+        # {PARCELID: pole ewid.} - dzialki w bazie bez klasouzytkow
+        self.bez_klasouzytkow = {}
         widziane = {}  # {PARCELID: nazwa pierwszej bazy}
         pary = Counter()
 
@@ -255,6 +265,7 @@ class AnalizujKlus(object):
                 uzytki = b.uzytki()
                 self.uzytki += uzytki
                 self.wlasnosci += b.wlasnosci()
+                self.bez_klasouzytkow.update(b.dzialki_bez_uzytkow())
 
                 nazwa = os.path.basename(baza)
                 for pid in {x[12] for x in uzytki}:
@@ -285,6 +296,8 @@ class AnalizujKlus(object):
         self.p.dodaj_wlasnosci(self.wlasnosci)
         self.p.przetworz_dzialki()
         self.p.przetworz_uzytkowanie()
+        # dla GenerujRaport - dzialki DZKAT z baza bez klasouzytkow
+        self.p.bez_klasouzytkow = getattr(self, 'bez_klasouzytkow', {})
 
     def sprawdz_warunki(self):
         """Sprawdza warstwy i bazy przed przetwarzaniem. Kazdy powod
@@ -877,6 +890,7 @@ class AnalizujKlus(object):
         raport.zestaw_dane()
         raport.dolacz_ls_bez_klasy(self.ls_bk)
         rap_out = raport.generuj_raport()
+        self.bez_klas_dzkat = [pid for pid, _ in raport.bez_klasouzytkow]
 
         self.rap_sc = os.path.join(
             self.kat, '..', "ls_raport_"+self.czas+".txt")
@@ -2154,6 +2168,9 @@ class GenerujRaport():
         # dzialki z Ls w KLU, ktorych nie ma w bazie - ten Ls nie trafia do
         # warstwy wynikowej
         self.ls_poza_baza = []
+        # dzialki DZKAT obecne w bazie, ale bez klasouzytkow (tylko pole
+        # ewid.) - LS z nich nie powstaje: [[PARCELID, pole ewid.], ...]
+        self.bez_klasouzytkow = []
         # Ls bez klasy z UZYTKI (dolacz_ls_bez_klasy): dopisane do LS_<czas>
         # [[LANDID, pow_graf, pow_rej], ...] i nieprzygotowane
         # [[LANDID, powod, pow_rej], ...]; None - krok nie wykonany
@@ -2353,10 +2370,15 @@ class GenerujRaport():
                                       x.pid in self.p.dzialki]
 
     def zestaw_liste_ls_poza_baza(self):
+        bez_klas = getattr(self.p, 'bez_klasouzytkow', {})
         self.ls_poza_baza = sorted(
             x.pid for x in self.s.values()
             if x.pid and x.pid not in self.p.dzialki and
+            x.pid not in bez_klas and
             [k for k in x.klus if k['AU'] == 'Ls'])
+        self.bez_klasouzytkow = sorted(
+            ([pid, bez_klas[pid]] for pid in self.s if pid in bez_klas),
+            key=lambda x: waypointy.klucz_naturalny(x[0]))
 
     def dolacz_ls_bez_klasy(self, ls_bk_wynik):
         """Uwzglednia krok Ls bez klasy (wynik przygotuj_ls_bez_klasy.
@@ -2402,6 +2424,10 @@ class GenerujRaport():
             self.wypis += 'Działki bez Ls-ów: ' + \
                 str(len(self.lista_bez_uzytkow)) + '\n'
 
+        if self.bez_klasouzytkow:
+            self.wypis += '-->Działki bez klasoużytków w bazie (LS nie ' + \
+                'przygotowany): ' + str(len(self.bez_klasouzytkow)) + '\n'
+
         self.wypis += '\nBrakujących Ls-ów w [w shp]: ' + \
             str(len(self.brakujace_ls_w_shp)) + '\n'
 
@@ -2435,6 +2461,17 @@ class GenerujRaport():
             self.wypis += '\n'.join(
                 '\t'.join([x[0], str(x[2]), x[1]])
                 for x in self.ls_bk_nieudane)
+            self.wypis += '\n' + 33 * '-' + '\n\n\n'
+
+        if self.bez_klasouzytkow:
+            self.wypis += '---DZIAŁKI BEZ KLASOUŻYTKÓW W BAZIE---\n'
+            self.wypis += 'W bazie tylko pole ewidencyjne, brak ' + \
+                'powierzchni użytków (zwykle GML bez klasoużytków) - LS ' + \
+                'nie przygotowany, uzupełnij ręcznie wg KLU: ' + \
+                str(len(self.bez_klasouzytkow)) + '\n\n'
+            self.wypis += 'PARCELID\tpole ewid.\n'
+            self.wypis += '\n'.join(
+                '%s\t%s' % (pid, pole) for pid, pole in self.bez_klasouzytkow)
             self.wypis += '\n' + 33 * '-' + '\n\n\n'
 
         if len(self.ls_poza_baza) > 0:

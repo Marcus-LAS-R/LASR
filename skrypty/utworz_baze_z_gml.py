@@ -535,11 +535,15 @@ def zbierz_dane_bazy(foldery_bazy, sparsowane, konwersje=None,
       z_wlascicielami_gml int
       skonwertowane [(id z GML, id po konwersji)]
       bez_ls     int - działki pominięte (tylko_ls, brak klasoużytku Ls)
+      bez_klasouzytkow_pominiete [id z GML] - działki bez żadnego
+                 klasoużytku pominięte przy tylko_ls (nie wiadomo, czy to
+                 Ls - np. Krempachy 5805: w GML tylko pole ewidencyjne)
       zmienione_ulamki [(id, właściciel, ułamek z GML, ułamek w bazie)] -
                  udziały za duże dla INTEGER (ulamek_do_bazy)
     """
     konwersje = konwersje or {}
     bez_ls = 0
+    bez_klas_pominiete = []
     dzialki = OrderedDict()
     skonwertowane = []
     obreby = {}
@@ -567,6 +571,8 @@ def zbierz_dane_bazy(foldery_bazy, sparsowane, konwersje=None,
                         kod_uzytku(k[0], k[1]).lower() == 'ls'
                         for k in klasouzytki):
                     bez_ls += 1
+                    if not klasouzytki:
+                        bez_klas_pominiete.append(dz['id'])
                     continue
                 nowa_gmina = konwersje.get(
                     (kody['county'], kody['district'], kody['municipality']))
@@ -649,6 +655,7 @@ def zbierz_dane_bazy(foldery_bazy, sparsowane, konwersje=None,
         'z_wlascicielami_gml': z_wl_gml,
         'skonwertowane': skonwertowane,
         'bez_ls': bez_ls,
+        'bez_klasouzytkow_pominiete': bez_klas_pominiete,
         'zmienione_ulamki': zmienione_ulamki,
         'obreby_bez_nazwy': sorted(
             teryt_obreby.id_obrebu(*k) for k, n in obreby.items() if not n),
@@ -1412,15 +1419,21 @@ def uruchom(iface):
                                 tylko_ls)
     utworzone = sum(1 for w in wyniki if w['stat'] is not None)
     bledne = [w for w in wyniki if w['blad'] and w['dane']['dzialki']]
+    bez_klas = sum(
+        len(w['dane'].get('bez_klasouzytkow', [])) +
+        len(w['dane'].get('bez_klasouzytkow_pominiete', []))
+        for w in wyniki if w.get('dane'))
 
     message = QMessageBox(iface.mainWindow())
-    message.setIcon(QMessageBox.Warning if bledne else
+    message.setIcon(QMessageBox.Warning if bledne or bez_klas else
                     QMessageBox.Information)
     message.setWindowTitle(_TYTUL)
-    message.setText('Utworzono baz: %d z %d.%s\n\nCzy pokazać raport?' % (
+    message.setText('Utworzono baz: %d z %d.%s%s\n\nCzy pokazać raport?' % (
         utworzone, len(plan),
         '\nBłędy zapisu: %d (szczegóły w raporcie).' % len(bledne)
-        if bledne else ''))
+        if bledne else '',
+        '\nDziałki bez klasoużytków w GML (brak powierzchni użytków): %d '
+        '- lista w raporcie.' % bez_klas if bez_klas else ''))
     message.addButton('Zamknij', QMessageBox.ActionRole)
     message.addButton('Zamknij i pokaż raport', QMessageBox.ActionRole)
     if message.exec_() == 1:
@@ -1537,9 +1550,15 @@ def _zapisz_raport(folder_startowy, wzor, tryb, wyniki, bledy_gml,
                          len(dane['obreby_bez_nazwy']),
                          ', '.join(dane['obreby_bez_nazwy'])))
         if dane['bez_klasouzytkow']:
-            w.append('  Działki bez klasoużytków w GML - %d:' %
+            w.append('  !!! Działki bez klasoużytków w GML (w bazie tylko '
+                     'pole ewidencyjne, bez powierzchni użytków) - %d:' %
                      len(dane['bez_klasouzytkow']))
             w.extend('    ' + i for i in dane['bez_klasouzytkow'])
+        if dane.get('bez_klasouzytkow_pominiete'):
+            w.append('  !!! Działki bez klasoużytków w GML - POMINIĘTE '
+                     '(tryb tylko Ls; nie wiadomo, czy to Ls) - %d:' %
+                     len(dane['bez_klasouzytkow_pominiete']))
+            w.extend('    ' + i for i in dane['bez_klasouzytkow_pominiete'])
         if dane['bledne_id']:
             w.append('  !!! Działki z niepoprawnym idDzialki (pominięte) - '
                      '%d:' % len(dane['bledne_id']))

@@ -30,6 +30,8 @@ class KontrolaDzKat(object):
         self.dz_les_spr = []  # lista sprawdzonych dz lesnych
         self.dz_sprawdzone = []  # lista sprawdzonych dzialek w shp
         self.dzkat_brak = []  # lista dz niewpisanych do bazy
+        self.dzkat_bez_klas = []  # dz w bazie bez klasouzytkow
+        self.bez_klas = {}  # {PARCELID: pole ewid.} z bazy
         self.dzkat_les_pow = []  # lista dz lesnych z roznicami w pow
         self.dzkat_les_pow_zero = []  # lista dz lesnych z zerowymi pow w bazie
         self.dzkat_nieles = []  # sprawdzone dzialki nielesne w shp
@@ -142,6 +144,7 @@ class KontrolaDzKat(object):
                 return False
             self.uzytki = self.baza.uzytki()
             self.wlasnosci = self.baza.wlasnosci()
+            self.bez_klas = self.baza.dzialki_bez_uzytkow()
             self.p = Przetworz()
             self.p.dodaj_uzytki(self.uzytki)
             self.p.dodaj_wlasnosci(self.wlasnosci)
@@ -318,6 +321,15 @@ class KontrolaDzKat(object):
             if topologia:
                 uwaga += "Dzialka, nachodzi na inna, id:["+", ".join(lista)+"]"
                 self.bledy_topo.append(dz)
+        elif self.county + self.district + lacznik in self.bez_klas:
+            # dzialka jest w F_PARCEL, ale bez klasouzytkow (uzytki() to
+            # INNER JOIN, wiec nie ma jej w dz_dict)
+            u = u._replace(
+                PARCELID=u.COUNTY + u.DISTRICT + lacznik,
+                PARCEL_AR=self.bez_klas[
+                    self.county + self.district + lacznik])
+            uwaga += 'Brak klasoużytków w bazie (tylko pole ewid.); '
+            self.dzkat_bez_klas.append(lacznik)
         else:
             self.dzkat_brak.append(lacznik)
 
@@ -410,6 +422,10 @@ class KontrolaDzKat(object):
             raport += 'Działek z brakiem opisu w bazie: ' + \
                 str(len(self.dzkat_brak)) + '\n'
 
+        if self.dzkat_bez_klas:
+            raport += '-->Działek bez klasoużytków w bazie: ' + \
+                str(len(self.dzkat_bez_klas)) + '\n'
+
         if len(self.przekonwertowane) > 0:
             raport += 'PARCELID przekonwertowane z formatu EGiB/ULDK: ' + \
                 str(len(self.przekonwertowane)) + '\n'
@@ -457,6 +473,18 @@ class KontrolaDzKat(object):
                      for x in sorted(self.dzkat_brak)])
             else:
                 raport += 'liste dzialek pominieto'
+            raport += '\n' + 45 * '-' + '\n\n\n'
+
+        if self.dzkat_bez_klas:
+            raport += "---DZIALKI BEZ KLASOUŻYTKÓW W BAZIE----------\n"
+            raport += ("W bazie tylko pole ewidencyjne, brak powierzchni "
+                       "użytków (zwykle GML bez klasoużytków): " +
+                       str(len(self.dzkat_bez_klas)) + '\n\n')
+            raport += 'PARCELID\tpole ewid.\n'
+            raport += '\n'.join(
+                '%s\t%s' % (self.county + self.district + x,
+                            self.bez_klas[self.county + self.district + x])
+                for x in sorted(self.dzkat_bez_klas))
             raport += '\n' + 45 * '-' + '\n\n\n'
 
         # sprawdz zdublowane dzialki i wypisz tylko w lesnych

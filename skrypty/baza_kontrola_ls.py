@@ -20,6 +20,8 @@ class KontrolaLs:
         self.waypointy_sc = None
         self.uzytki = []
         self.wlasnosci = []
+        # {PARCELID: pole ewid.} - dzialki w bazie bez klasouzytkow
+        self.bez_klasouzytkow = {}
         self.wl = 'OF'
 
         self.puste_lid = 0  # licz feat z pustymi landid
@@ -81,6 +83,7 @@ class KontrolaLs:
         if self.baza.polacz():
             self.uzytki = self.baza.uzytki()
             self.wlasnosci = self.baza.wlasnosci()
+            self.bez_klasouzytkow = self.baza.dzialki_bez_uzytkow()
         else:
             self.iface.messageBar().pushMessage(
                 'BAZA', 'Nie udało połączyć się z: ' + baza_sc, Qgis.Warning)
@@ -233,6 +236,7 @@ class KontrolaLs:
         self.brakujace_ls_w_bazie = []
         self.pow_zerowe_baza = []
         self.rozb_pow = []
+        self.dz_bez_klas = []  # [[PARCELID, pole ewid., [LANDID w SHP]]]
 
         self.zestaw_dane()
 
@@ -287,6 +291,21 @@ class KontrolaLs:
             self.brakujace_ls_w_bazie = [
                 x for x in self.ls_w_shp if x not in self.p.ls]
         self.brakujace_ls_w_bazie.sort(key=waypointy.klucz_naturalny)
+
+        # dzialki z obiektami w SHP, ktore w bazie nie maja zadnego
+        # klasouzytku (tylko pole ewid.) - osobna sekcja zamiast "brak Ls
+        # w bazie", bo brakuje calej klasyfikacji, nie jednego Ls
+        wg_dz = {}
+        for lid, v in self.d_ls.items():
+            if v['PARCELID'] in self.bez_klasouzytkow:
+                wg_dz.setdefault(v['PARCELID'], []).append(lid)
+        self.dz_bez_klas = [
+            [pid, self.bez_klasouzytkow[pid],
+             sorted(wg_dz[pid], key=waypointy.klucz_naturalny)]
+            for pid in sorted(wg_dz, key=waypointy.klucz_naturalny)]
+        bez = {lid for _, _, lidy in self.dz_bez_klas for lid in lidy}
+        self.brakujace_ls_w_bazie = [
+            x for x in self.brakujace_ls_w_bazie if x not in bez]
 
     def zestaw_liste_zerowych_ls_w_bazie(self):
         if self.wl == 'OF':
@@ -343,6 +362,15 @@ class KontrolaLs:
                 'Kontrola Ls', 'BRAKUJĄCE LSy [W BAZIE]', 'PARCELID',
                 self.d_ls[x]['PARCELID'], f'LANDID={x}', do_skopiowania=x,
                 obiekt=f'Ls {x}', blad='Brak Ls w bazie (jest w grafice)'))
+
+        for pid, pole, lidy in self.dz_bez_klas:
+            wiersze.append(waypointy.wiersz(
+                'Kontrola Ls', 'DZIAŁKI BEZ KLASOUŻYTKÓW [W BAZIE]',
+                'PARCELID', pid,
+                f'pole ewid. {pole}, w SHP: {", ".join(lidy)}',
+                do_skopiowania=pid, obiekt=f'Działka {pid}',
+                blad='W bazie tylko pole ewid., brak powierzchni '
+                'klasoużytków'))
 
         for k in sorted(self.p.ls_podwojne, key=waypointy.klucz_naturalny):
             wiersze.append(waypointy.wiersz(
@@ -403,9 +431,24 @@ class KontrolaLs:
             str(len(self.brakujace_ls_w_shp)) + '\n'
 
         self.wypis += 'Brakujących Ls-ów [w bazie]: ' + \
-            str(len(self.brakujace_ls_w_bazie)) + '\n\n'
+            str(len(self.brakujace_ls_w_bazie)) + '\n'
 
-        self.wypis += '\n\n'
+        if self.dz_bez_klas:
+            self.wypis += '-->Działki bez klasoużytków w bazie: ' + \
+                str(len(self.dz_bez_klas)) + '\n'
+
+        self.wypis += '\n\n\n'
+
+        if self.dz_bez_klas:
+            self.wypis += '---DZIAŁKI BEZ KLASOUŻYTKÓW [W BAZIE]---\n'
+            self.wypis += 'W bazie tylko pole ewidencyjne, brak ' + \
+                'powierzchni użytków (zwykle GML bez klasoużytków): ' + \
+                str(len(self.dz_bez_klas)) + '\n\n'
+            self.wypis += 'PARCELID\tpole ewid.\tLANDID w SHP\n'
+            self.wypis += '\n'.join(
+                '%s\t%s\t%s' % (pid, pole, ', '.join(lidy))
+                for pid, pole, lidy in self.dz_bez_klas)
+            self.wypis += '\n' + 33 * '-' + '\n\n\n'
 
         if len(self.zdublowane_lid) > 0:
             self.wypis += '---ZDUBLOWANE LANDID [SHP]----------\n'

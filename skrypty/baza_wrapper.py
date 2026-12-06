@@ -363,6 +363,28 @@ class Baza(object):
         """
         return self.cur.execute(sql).fetchall()
 
+    def dzialki_bez_uzytkow(self):
+        """Działki z F_PARCEL bez żadnego wpisu w F_PARCEL_LAND_USE - w bazie
+        jest tylko pole ewidencyjne, brak powierzchni klasoużytków (np.
+        GML bez EGB_Klasouzytek, Krempachy 5805). uzytki() łączy tabele
+        INNER JOIN, więc takie działki wyglądały jak "brak w bazie".
+        Zwraca {PARCELID: PARCEL_AREA}, PARCELID jak Wyr1 w uzytki()."""
+        sql = """
+        SELECT COUNTY_CD, DISTRICT_CD, MUNICIPALITY_CD, COMMUNITY_CD,
+               REG_SHEET_NR2, PARCEL_NR, PARCEL_AREA
+        FROM F_PARCEL
+        WHERE PARCEL_INT_NUM NOT IN
+            (SELECT PARCEL_INT_NUM FROM F_PARCEL_LAND_USE
+             WHERE PARCEL_INT_NUM IS NOT NULL)
+        """
+        wynik = {}
+        for c, d, m, o, ark, nr, pole in self.cur.execute(sql).fetchall():
+            ark = (ark or '').strip() if isinstance(ark, str) else (ark or '')
+            pid = '%s%s%s%s.%s%s' % (c, d, m, o,
+                                     str(ark) + '.' if ark else '', nr)
+            wynik[pid] = pole
+        return wynik
+
     def wlasnosci(self):
         # kwer2
         sql = """
