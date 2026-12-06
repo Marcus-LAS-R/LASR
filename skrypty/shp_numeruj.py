@@ -1,13 +1,15 @@
 import re
 from operator import itemgetter
 
-from qgis.core import Qgis, QgsMessageLog
+from qgis.core import Qgis, QgsMessageLog, QgsProject, QgsVectorLayer
 
 from . import kopie_manipulacyjne
 from .edycja_atrybutow import zmien_atrybuty
+from .funkcje import domyslna_warstwa
 from .przyciski import QMessageBox
 
 TYTUL = 'Zanumeruj oddziały'
+NAZWA = 'ODDZ'
 
 
 def _pusty(v):
@@ -46,14 +48,34 @@ def _zapytaj(iface, lyr, znumerowane, wszystkie):
     return {calosc: 'calosc', dodaj: 'dodaj'}.get(monit.clickedButton())
 
 
-def Numeruj(iface):  # noqa
-    lyr = iface.activeLayer()
+def _warstwa_oddz(iface):
+    """Warstwa do numeracji: domyślnie warstwa o nazwie dokładnie ODDZ
+    (przy kilku - aktywna albo jedyna z obiektu aktywnej warstwy). Bez
+    warstwy ODDZ w projekcie - aktywna warstwa. Zwraca (warstwa, komunikat
+    błędu)."""
+    kandydaci = [w for w in QgsProject.instance().mapLayersByName(NAZWA)
+                 if isinstance(w, QgsVectorLayer)]
+    if not kandydaci:
+        return iface.activeLayer(), None
+    lyr = domyslna_warstwa(kandydaci, iface)
+    if lyr is None:
+        return None, ('W projekcie jest {} warstw o nazwie {} - zaznacz '
+                      'w TOC właściwą'.format(len(kandydaci), NAZWA))
+    return lyr, None
 
+
+def Numeruj(iface):  # noqa
     QgsMessageLog.logMessage(
         '------ NUMERUJ ODDZIAŁY --------- ',
         'Las-R',
         Qgis.Info
     )
+
+    lyr, blad = _warstwa_oddz(iface)
+    if blad:
+        iface.messageBar().pushMessage('BŁĄD', blad, Qgis.Critical, 10)
+        _koniec()
+        return False
 
     if lyr is None or not lyr.isValid() or not hasattr(lyr, 'fields'):
         iface.messageBar().pushMessage(
@@ -145,7 +167,7 @@ def Numeruj(iface):  # noqa
     zmien_atrybuty(lyr, sl)
 
     opis = ('przenumerowano: ' if tryb == 'calosc' else 'zanumerowano: ') + \
-        str(len(sl)) + ' oddziałów'
+        str(len(sl)) + ' oddziałów w warstwie ' + lyr.name()
     if puste == 0:
         iface.messageBar().pushMessage(
             'OK',

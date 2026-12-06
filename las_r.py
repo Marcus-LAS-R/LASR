@@ -562,7 +562,8 @@ class LasR:
 
         self.zanum = QAction(QIcon(None), "Zanumeruj oddziały", self.iface.mainWindow())
         self.zanum.setToolTip(
-            "Automatycznie nadaje numery kolejnym oddziałom leśnym w warstwie.")
+            "Automatycznie nadaje numery kolejnym oddziałom leśnym w warstwie "
+            "ODDZ (bez niej - w aktywnej warstwie).")
         self.m_rozlicz_pow.addAction(self.zanum)
         self.zanum.triggered.connect(self.zanumeruj)
 
