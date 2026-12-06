@@ -99,6 +99,20 @@ class TestKopie(unittest.TestCase):
         self.assertFalse(os.path.exists(self.z))
         self.assertFalse(os.path.exists(self.z + '.tmp'))
 
+    def test_dluga_sciezka_ponad_max_path(self):
+        # Klikuszowa: ścieżka .zip.tmp miała 264 znaki -> FileNotFoundError
+        kat = os.path.join(self.tmp.name, 'K' * 120, 'Kopie_manipulacyjne')
+        os.makedirs(kz.dluga_sciezka(kat))
+        z = os.path.join(kat, 'S' * 100 + '_kopia_rozliczPow.zip')
+        self.assertGreater(len(z + '.tmp'), 260)
+        self.assertEqual(kz.spakuj(z, [(self.a, 'baza.mdb')]), z)
+        kz.wypakuj_plik(z, 'baza.mdb', self.b)
+        with open(self.b, 'rb') as f:
+            self.assertEqual(f.read(), b'a' * 5000)
+        # tmp.cleanup() nie usunie plików za MAX_PATH
+        os.remove(kz.dluga_sciezka(z))
+        os.removedirs(kz.dluga_sciezka(kat))
+
     def test_przywrocenie(self):
         kz.spakuj(self.z, [(self.a, 'baza.mdb')])
         with open(self.a, 'wb') as f:
