@@ -8,6 +8,10 @@ warstwy docelowej (WYDZ) szukamy punktów warstwy źródłowej
 więcej niż jeden stary punkt (scalenie kilku starych wydzieleń w jedno
 nowe) są pomijane i zgłaszane w raporcie - nie ma jednoznacznego wyboru,
 którego punktu dane wpisać.
+
+Wydzielenia z literą Lz (WYDZ='Lz') są pomijane w całości - także
+w trybie nadpisywania i w walidacji (punkty leżące tylko w Lz nie są
+błędem, kilka punktów w jednym Lz nie jest dubletem).
 """
 
 import os
@@ -36,6 +40,17 @@ _PUSTE_WARTOSCI = ('', ' ', 'NULL', None)
 def _puste(wartosc):
     return wartosc in _PUSTE_WARTOSCI or (
         isinstance(wartosc, str) and wartosc.strip() == '')
+
+
+def _lz(f):
+    """Wydzielenie z literą Lz (WYDZ='Lz', jak w literowaniu) - skrypt go
+    nie rusza: nic nie dopisuje, nie liczy do pytania o nadpisanie i nie
+    zgłasza w walidacji (po dissolve jeden Lz zwykle zawiera kilka starych
+    punktów)."""
+    if 'WYDZ' not in f.fields().names():
+        return False
+    w = f['WYDZ']
+    return isinstance(w, str) and w.strip().lower() == 'lz'
 
 
 def _warstwa_pkt_bledow(crs, tytul, punkty_z_opisem):
@@ -121,10 +136,14 @@ def waliduj_geometrie(zrodlo_lyr, cel_lyr):
     trafienia = {}
     for zfid, zf in zrodlo_feats.items():
         geom = zf.geometry()
-        trafienia[zfid] = [
+        t = [
             cfid for cfid in si.intersects(geom.boundingBox())
             if cel_feats[cfid].geometry().contains(geom)
         ]
+        # punkt tylko w Lz - pomijany (Lz nie jest uzupełniane)
+        if t and all(_lz(cel_feats[cfid]) for cfid in t):
+            continue
+        trafienia[zfid] = t
 
     poza_cel = [zfid for zfid, t in trafienia.items() if len(t) == 0]
     niejednoznaczne = [zfid for zfid, t in trafienia.items() if len(t) > 1]
@@ -243,6 +262,8 @@ def policz_juz_wypelnione(zrodlo_lyr, cel_lyr, nazwy_pol):
 
     liczba = 0
     for f in cel_lyr.getFeatures():
+        if _lz(f):
+            continue
         geom = f.geometry()
         kandydaci = si.intersects(geom.boundingBox())
         trafienia = [
@@ -276,6 +297,7 @@ def wykonaj(zrodlo_lyr, cel_lyr, wybor_pol):
         'scalenia_pominiete': [],
         'pola_pominiete': [],
         'zmiany_na_pole': {},
+        'lz_pominiete': 0,
     }
 
     nazwy_pol_cel = {pole.name() for pole in cel_lyr.fields()}
@@ -300,6 +322,9 @@ def wykonaj(zrodlo_lyr, cel_lyr, wybor_pol):
     zmiany_na_pole = {nazwa: 0 for nazwa, _ in do_zapisu}
 
     for f in cel_lyr.getFeatures():
+        if _lz(f):
+            raport['lz_pominiete'] += 1
+            continue
         geom = f.geometry()
         kandydaci = si.intersects(geom.boundingBox())
         trafienia = [

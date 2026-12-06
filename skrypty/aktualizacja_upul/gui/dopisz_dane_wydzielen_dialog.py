@@ -151,7 +151,9 @@ class DopiszDaneWydzielenDialog(QDialog):
         self.accept()
 
     def _pokaz_raport(self, raport, cel):
-        QMessageBox.information(
-            self, "OK",
-            f"Dopisano ODDZ i WYDZ w {raport['zaktualizowane']} "
-            f"wydzieleń z {cel.featureCount()}")
+        tekst = (f"Dopisano ODDZ i WYDZ w {raport['zaktualizowane']} "
+                 f"wydzieleń z {cel.featureCount()}")
+        if raport.get('lz_pominiete'):
+            tekst += (f"\n\nPominięto {raport['lz_pominiete']} "
+                      "wydzieleń z literą Lz.")
+        QMessageBox.information(self, "OK", tekst)
