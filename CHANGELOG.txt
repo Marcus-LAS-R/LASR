@@ -1,6 +1,50 @@
 CHANGELOG — Wtyczka Las-R
 ==============================
 
+Wersja 2.0kx — 2026-12-07
+------------------------------------------------
+
+1. NOWOŚĆ: Aktualizacja UPUL -> "Usuń nadmiarowe stare adresy" (przed
+   "Przepisz ODDZ i WYDZ ze starych WYDZ") - usuwa stare punkty
+   WYDZ_PKT_stare z wydzieleń, na których jest już karta adr_upul.
+   Najpierw sprawdza, czy wydzielenie nie ma kilku kart - jeśli ma,
+   pokazuje je w Nawigatorze i niczego nie usuwa. Przed usunięciem
+   pyta i robi kopię ZIP.
+2. NOWOŚĆ: wykrywanie działek bez klasoużytków (w GML tylko pole
+   ewidencyjne) - zgłaszane w Utwórz bazę z GML, Przygotuj LS oraz
+   w kontrolach Ls i DZKAT z bazą (osobna sekcja raportu, Nawigator),
+   zamiast mylącego "brak w bazie".
+3. ZMIANA: Dopisz ODDZ do WYDZ - błędy trafiają do Nawigatora:
+   wydzielenia przecinające oddziały (z udziałem %), nowa kontrola
+   wydzieleń poza oddziałami, oddziały z za dużą liczbą wydzieleń.
+4. ZMIANA: Przepisz ODDZ i WYDZ ze starych WYDZ - błędy w Nawigatorze,
+   okno zamyka się po komunikacie; wydzielenia Lz są pomijane
+   (bez fałszywych błędów o dubletach).
+5. ZMIANA: Nawigator miga kształtem obiektu (a nie prostokątem),
+   "Zaznacz obiekt(y)" działa dla wszystkich raportów.
+6. ZMIANA: Usuń nadmiarowe adr_upul -> "Usuń pomiary poza obrębami" -
+   czyści wszystkie warstwy pomiarów w folderze, z jednym
+   potwierdzeniem i kopią ZIP.
+7. ZMIANA: Sprawdź cięcie - kilka kart z tym samym numerem w jednym
+   wydzieleniu liczy się jak jedna karta.
+8. ZMIANA: Zanumeruj oddziały - domyślnie numeruje warstwę ODDZ, a nie
+   aktywną (wcześniej przy aktywnej WYDZ numerowało wydzielenia).
+9. ZMIANA: Spakuj taksatorowi - pełna nazwa gminy miejskiej/wiejskiej
+   w nazwach plików (np. LS_Brzesko_M).
+10. ZMIANA: Przygotuj warstwy DOTAKS - ostrzeżenie, gdy stare
+   wydzielenia nie połączyły się z bazą.
+11. ZMIANA: Wyeksportuj SHP z GML - bez warstw samych tabel (DBF);
+   domyślnie zaznaczone też użytki, obręby i jednostki (UZYTKI, OBR,
+   GMIN).
+12. ZMIANA: Usuń nadmiarowe WYDZ w bazie - krótsze pytanie, czerwone
+   ostrzeżenie przy usuwaniu wszystkich.
+13. ZMIANA: Uzupełnij uszkodzenia - wiek dla przyczyny ZWIERZ także
+   z piętra IP (gdy brak DRZEW).
+14. NAPRAWA: Rozlicz powierzchnie wydzieleń - użytki z polską literą
+   (np. ŁVI) nie wypadają już z rozliczenia.
+15. NAPRAWA: kopie ZIP przy bardzo długich nazwach baz/folderów
+   (ponad 260 znaków) - wcześniej np. Rozlicz powierzchnie nie ruszało.
+
 Wersja 2.0jx — 2026-11-27
 ------------------------------------------------
 
