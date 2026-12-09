@@ -29,7 +29,7 @@ import os
 from PyQt5.QtCore import QSettings
 from PyQt5.QtWidgets import (
     QDialog, QFileDialog, QGroupBox, QHBoxLayout, QLabel, QLineEdit,
-    QPushButton, QVBoxLayout,
+    QPushButton, QSpinBox, QVBoxLayout,
 )
 from ...przyciski import QDialogButtonBox, QMessageBox
 
@@ -119,10 +119,28 @@ class MainDialog(QDialog):
         ops_layout = QVBoxLayout(ops_box)
         for label, module in OPERATIONS:
             btn = QPushButton(label)
-            # Domyślne argumenty lambdy (`m=module, l=label`) — kluczowe!
+            # Domyślne argumenty lambdy (`m=module, b=btn`) — kluczowe!
             # Inaczej wszystkie przyciski przejęłyby ostatnią parę z pętli
-            # (problem closure'a w pętli Pythona).
-            btn.clicked.connect(lambda _checked, m=module, l=label: self._run_operation(m, l))
+            # (problem closure'a w pętli Pythona). Etykieta czytana z
+            # przycisku w chwili kliknięcia (F1 zmienia ją wg liczby lat).
+            btn.clicked.connect(lambda _checked, m=module, b=btn: self._run_operation(m, b.text()))
+            if module is f1_aktualizacja:
+                # F1: pole „Dodaj lat" obok przycisku.
+                row = QHBoxLayout()
+                row.addWidget(btn, 1)
+                row.addWidget(QLabel("Dodaj lat:"))
+                self.years_spin = QSpinBox()
+                self.years_spin.setRange(1, 100)
+                self.years_spin.setValue(self.config.f1_default_years)
+                self.years_spin.setToolTip(
+                    "Wiek do 20 lat: dodawana dokładnie ta liczba.\n"
+                    "Wiek powyżej 20 lat: wynik zaokrąglany do pełnych piątek.")
+                self.years_spin.valueChanged.connect(
+                    lambda v, b=btn: b.setText(f"Aktualizacja +{v} lat"))
+                btn.setText(f"Aktualizacja +{self.years_spin.value()} lat")
+                row.addWidget(self.years_spin)
+                ops_layout.addLayout(row)
+                continue
             ops_layout.addWidget(btn)
         layout.addWidget(ops_box)
 
@@ -241,7 +259,11 @@ class MainDialog(QDialog):
                     )
                     if answer != QMessageBox.Yes:
                         return
-            report = module.run(conn, self.config, mdb_path, dry_run=dry_run, user_note=note)
+            if module is f1_aktualizacja:
+                report = module.run(conn, self.config, mdb_path, dry_run=dry_run,
+                                    user_note=note, years=self.years_spin.value())
+            else:
+                report = module.run(conn, self.config, mdb_path, dry_run=dry_run, user_note=note)
         except Exception as e:
             # Cokolwiek poszło źle wewnątrz operacji — wycofujemy transakcję.
             # Bez tego częściowy commit zostawiłby bazę w niespójnym stanie.
@@ -271,6 +293,8 @@ class MainDialog(QDialog):
         )
         if report.fallback_ones:
             msg += f"\nUzupełniono wartością 1: {len(report.fallback_ones)}"
+        if report.age_not_rounded:
+            msg += f"\nWiek bez zaokrąglenia (dubel): {len(report.age_not_rounded)}"
         if report.anomaly_bhd:
             msg += f"\nAnomalie BHD (candidate >= 2x HEIGHT): {len(report.anomaly_bhd)}"
         if report.version_id is not None:

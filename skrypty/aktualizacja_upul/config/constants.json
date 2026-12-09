@@ -9,7 +9,11 @@
       {"min_age": 101, "max_age": null,"height_delta": 1, "bhd_delta": 4}
     ],
     "volume_multiplier": 1.1,
-    "filter_storey_drzew": false
+    "filter_storey_drzew": false,
+    "skip_storeys": ["NAL", "PODR", "PODRII", "PODS"],
+    "default_years": 10,
+    "round_above_age": 20,
+    "round_to": 5
   },
   "f2_f3": {
     "volume_zero_replacement": 1,

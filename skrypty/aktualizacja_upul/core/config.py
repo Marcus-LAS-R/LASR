@@ -100,6 +100,33 @@ class Config:
         """
         return self._data["f1"]["filter_storey_drzew"]
 
+    @property
+    def f1_skip_storeys(self):
+        """Piętra, których F1 nie rusza wcale (wiek, wymiary, masa bez zmian).
+
+        Domyślnie nalot (`NAL`) i podrost (`PODR`, `PODRII`) oraz
+        podsadzenia (`PODS`).
+        """
+        return list(self._data["f1"].get("skip_storeys", []))
+
+    @property
+    def f1_default_years(self):
+        """Domyślna liczba lat dodawana w F1 (pole „Dodaj lat" w oknie)."""
+        return int(self._data["f1"].get("default_years", 10))
+
+    @property
+    def f1_round_above_age(self):
+        """Wiek (przed dodaniem), do którego włącznie F1 dodaje dokładnie.
+
+        Starsze rekordy dostają wynik zaokrąglony do `f1_round_to`.
+        """
+        return self._data["f1"].get("round_above_age", 20)
+
+    @property
+    def f1_round_to(self):
+        """Krok zaokrąglenia nowego wieku dla starszych rekordów (domyślnie 5)."""
+        return int(self._data["f1"].get("round_to", 5))
+
     # ---- F2/F3 (uzupełnienie z FTR + formuła masy) --------------------------
 
     @property

@@ -74,6 +74,8 @@ class Report:
         self.fallback_ones = []
         self.anomaly_bhd = []
         self.part_cd_fixed = []
+        self.age_not_rounded = []  # F1: wiek bez zaokrąglenia (dubel w indeksie)
+        self.years = None  # F1: liczba dodanych lat
         self.version_id = None
         self.report_path = None
 
@@ -136,11 +138,25 @@ class Report:
             f.write(f"Start: {self.started_at.isoformat(timespec='seconds')}\n")
             if self.version_id is not None:
                 f.write(f"VERSION_ID: {self.version_id}\n")
+            if self.years is not None:
+                f.write(f"Dodano lat: {self.years}\n")
             f.write(f"Rekordy przetworzone: {self.processed}\n")
             f.write(f"Rekordy zmienione: {self.changed}\n")
             f.write(f"Rekordy pominięte: {len(self.skipped)}\n")
             if self.fallback_ones:
                 f.write(f"Rekordy uzupełnione wartością 1: {len(self.fallback_ones)}\n")
+            if self.age_not_rounded:
+                f.write(f"Wiek bez zaokrąglenia (dubel): {len(self.age_not_rounded)}\n")
+            if self.age_not_rounded:
+                f.write("\n=== WIEK BEZ ZAOKRĄGLENIA (zaokrąglony dałby dubel gatunek+wiek w warstwie) ===\n")
+                f.write("SPEC_STOR_INT_NUM\tARODES_INT_NUM\tPIĘTRO\tGATUNEK\tWIEK_ZAPISANY\tWIEK_ZAOKRĄGLONY\n")
+                for r in self.age_not_rounded:
+                    f.write(
+                        f"{r['pk_value']}\t"
+                        f"{r['arodes_int_num'] if r['arodes_int_num'] is not None else ''}\t"
+                        f"{r['storey'] or ''}\t{r['species'] or ''}\t"
+                        f"{r['age']}\t{r['rounded']}\n"
+                    )
             f.write("\n=== POMINIĘTE ===\n")
             f.write("SPEC_STOR_INT_NUM\tARODES_INT_NUM\tKOLUMNA\tPOWÓD\n")
             for s in self.skipped:

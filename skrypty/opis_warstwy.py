@@ -23,7 +23,8 @@ from .aktualizacja_upul.core.formula import obliczona_masa
 BLAD, OSTRZ = 'blad', 'ostrz'
 
 # warstwy dostępne w "+ Warstwa" (używane w praktyce - decyzja użytkownika)
-PRAKTYCZNE = ['DRZEW', 'PODR', 'NAL', 'PODSZ', 'PRZES', 'ZADRZEW', 'ZAKRZEW']
+PRAKTYCZNE = ['DRZEW', 'PODR', 'NAL', 'PODS', 'PODSZ', 'PRZES', 'ZADRZEW',
+              'ZAKRZEW']
 
 JAK_DRZEW = {'DRZEW', 'IP', 'IIP'}
 JAK_PODROST = {'PODR', 'PODRII', 'PODS'}
