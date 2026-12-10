@@ -45,7 +45,10 @@ Panel otwarty = baza podłączona:
   adresem - pytanie Nadpisać?; zapis F_ARODES + F_SUBAREA + opis po
   "Zapisz", potem adres (ADR_LES + pola składowe) do poligonu w buforze
   edycji warstwy (bez zapisu warstwy); adres już na innym poligonie -
-  ostrzeżenie; przeadresowanie - schowek jak dotąd (poligon bez zmian),
+  ostrzeżenie; przeadresowanie - poligon bez zmian, adres do zaznaczonego
+  poligonu przyciskiem "Zaadresuj poligon" (obok adresu w pasku: jeden
+  zaznaczony poligon, adres zapisany w bazie; adres na innym poligonie -
+  pytanie Tak/Nie),
 - opis wydzielenia: podpowiedź TD z TSL (opis_warstwy.TD_DLA_TSL, Enter
   przyjmuje kolejne gatunki), ↓ w polu z listą otwiera listę,
 - "Dodaj zabiegi" (+ "pozyskanie +X%"): generator jak "Dopisz/sprawdź
@@ -1587,14 +1590,12 @@ class OknoOpisu(QWidget):
         fa.setPointSize(f.pointSize())
         self.ed_adres.setFont(fa)
         self.ed_adres.setFixedWidth(QFontMetrics(fa).width('W' * 25) + 12)
-        self.ed_adres.setToolTip('Adres leśny - zaznacz i skopiuj (Ctrl+C) '
-                                 'albo przycisk obok')
+        self.ed_adres.setToolTip('Adres leśny - zaznacz i skopiuj (Ctrl+C)')
         gora.addWidget(self.ed_adres, 0, Qt.AlignBottom)
-        btn_kopiuj = QToolButton()
-        btn_kopiuj.setText('📋')
-        btn_kopiuj.setToolTip('Kopiuj adres leśny do schowka')
-        btn_kopiuj.clicked.connect(self._kopiuj_adres)
-        gora.addWidget(btn_kopiuj, 0, Qt.AlignBottom)
+        self.btn_zaadresuj = QToolButton()
+        self.btn_zaadresuj.setText('Zaadresuj poligon')
+        self.btn_zaadresuj.clicked.connect(self._zaadresuj_poligon)
+        gora.addWidget(self.btn_zaadresuj, 0, Qt.AlignBottom)
         gora.addStretch(1)
         # numer karty pomiarowej (NR_ROBO, np. TK-269) - tylko w trybie
         # klepania z raportu (pokaz_karte_klepania), poza nim puste
@@ -2365,7 +2366,7 @@ class OknoOpisu(QWidget):
             return ''
         if not self.panel.tablica_mas:
             return 'masy nie przeliczone - brak tablicy mas'
-        policzone, pominiete = 0, []
+        policzone, zera, pominiete = 0, 0, []
         for g in w['gatunki']:
             if ow.udzial_masy(g) is None:
                 continue
@@ -2374,11 +2375,17 @@ class OknoOpisu(QWidget):
             if m is None:
                 pominiete.append(g['SPECIES_CD'] or '?')
                 continue
+            if not m:
+                # wynik 0 po zaokrągleniu - masa pusta (NULL), nie 0
+                g['VOLUME'] = None
+                zera += 1
+                continue
             g['VOLUME'] = m
             policzone += 1
-        if not policzone and not pominiete:
+        if not policzone and not zera and not pominiete:
             return ''
         return f'masy z Zd {_fmt(zd, 1)}: {policzone}' + \
+            (f', puste (wynik 0): {zera}' if zera else '') + \
             self._tekst_pominietych(pominiete)
 
     def _masa_po_zmianie_gatunku(self, wi, gi, pole):
@@ -2419,6 +2426,12 @@ class OknoOpisu(QWidget):
                          w['STANDDENSITY_INDEX'])
         if m is None:
             return ''
+        if not m:
+            # wynik 0 po zaokrągleniu - masa pusta (NULL), nie 0
+            if g['VOLUME'] is None:
+                return ''
+            g['VOLUME'] = None
+            return f'{g["SPECIES_CD"]}: masa z Zd = 0 - pole puste'
         g['VOLUME'] = m
         return f'{g["SPECIES_CD"]}: masa z Zd {_fmt(w["STANDDENSITY_INDEX"], 1)}' \
             f' = {m}'
@@ -2466,8 +2479,9 @@ class OknoOpisu(QWidget):
         g = w['gatunki'][gi]
         if g['VOLUME'] is not None:
             return None
+        # wynik 0 po zaokrągleniu - nie wpisywać (masa zostaje pusta)
         return ow.masa_z_zd(self.panel.tablica_mas, self.panel.grupy_bonit,
-                            g, w['STANDDENSITY_INDEX'])
+                            g, w['STANDDENSITY_INDEX']) or None
 
     def uzupelnij_mase(self, wi, gi):
         """Pusta masa gatunku DRZEW -> masa z Zd (krok historii); nic, gdy
@@ -2805,6 +2819,7 @@ class OknoOpisu(QWidget):
         for btn in self.btn_frazy:
             btn.setVisible(not self.tylko_odczyt)
             btn.setEnabled(self.dane is not None)
+        self._odswiez_zaadresuj()
         if zm:
             self._status('zmiany niezapisane', '#b36b00')
 
@@ -2875,7 +2890,7 @@ class OknoOpisu(QWidget):
                 'QLineEdit { background: #d6eaff; color: #141414; }'
                 if zmieniony else '')
             self.ed_adres.setToolTip(
-                'Adres leśny - zaznacz i skopiuj (Ctrl+C) albo przycisk obok'
+                'Adres leśny - zaznacz i skopiuj (Ctrl+C)'
                 + (f'\nw bazie: {self.adres_bazy}' if zmieniony and
                    self.adres_bazy else ''))
         return blad
@@ -2938,11 +2953,67 @@ class OknoOpisu(QWidget):
         self._wypelnij_adres()
         self._odswiez_przyciski()
 
-    def _kopiuj_adres(self):
-        adr = self.ed_adres.text().strip()
-        if adr:
-            QApplication.clipboard().setText(adr)
-            self._status(f'skopiowano: {adr}')
+    def _blokada_zaadresowania(self):
+        """Powód, dla którego nie da się zaadresować poligonu, albo ''."""
+        if self.dane is None or self.tylko_odczyt or not self.adres_bazy \
+                or self.aint is None:
+            return 'najpierw Zapisz wydzielenie'
+        if self.oryginal is not None and \
+                self.dane.get('ADRES_CZ') != self.oryginal.get('ADRES_CZ'):
+            return 'adres zmieniony w pasku - najpierw Zapisz'
+        if sip.isdeleted(self.lyr):
+            return 'brak warstwy wydzieleń'
+        n = len(self.lyr.selectedFeatureIds())
+        if n != 1:
+            return f'zaznacz jeden poligon na warstwie {self.lyr.name()}' \
+                + (f' (zaznaczono {n})' if n else '')
+        return ''
+
+    def _odswiez_zaadresuj(self):
+        if not hasattr(self, 'btn_zaadresuj'):
+            return
+        blokada = self._blokada_zaadresowania()
+        self.btn_zaadresuj.setVisible(not self.tylko_odczyt)
+        self.btn_zaadresuj.setEnabled(not blokada)
+        self.btn_zaadresuj.setToolTip(
+            'Wpisuje adres leśny karty (ADR_LES i pola adresu) do '
+            'zaznaczonego poligonu - w trybie edycji warstwy, zapis warstwy '
+            'należy do Ciebie' + (f'\n\nNieaktywny: {blokada}'
+                                  if blokada else ''))
+
+    def _zaadresuj_poligon(self):
+        """Adres karty (z bazy) do zaznaczonego poligonu - np. po
+        przeadresowaniu 2-b na 2-Lz."""
+        blokada = self._blokada_zaadresowania()
+        if blokada:
+            self._odswiez_zaadresuj()
+            return self._blad(blokada)
+        adr = self.adres_bazy
+        fid = self.lyr.selectedFeatureIds()[0]
+        if _txt(self.lyr.getFeature(fid)['ADR_LES']) == adr:
+            self._status(f'poligon ma już adres {adr}')
+            return
+        inne = [x.id() for x in self.lyr.getFeatures(
+            QgsFeatureRequest(QgsExpression(
+                '"ADR_LES" = ' + QgsExpression.quotedValue(adr)))
+            .setFlags(QgsFeatureRequest.NoGeometry)) if x.id() != fid]
+        if inne and QMessageBox.warning(
+                self, 'Adres na innym poligonie',
+                f'Adres {adr} ma już {len(inne)} inny(ch) poligon(ów) na '
+                f'warstwie {self.lyr.name()} - po zaadresowaniu będą dwa '
+                'poligony z tym samym adresem.\n\nZaadresować mimo to?',
+                QMessageBox.Yes | QMessageBox.No,
+                QMessageBox.No) != QMessageBox.Yes:
+            self._status('poligon bez zmian', '#b36b00')
+            return
+        blad = self._wpisz_do_poligonu(fid, adr)
+        if blad:
+            self._blad(f'adres nie trafił do poligonu: {blad}')
+            return
+        self.adr = adr
+        self.panel.przelicz_zgodnosc()
+        self._status(f'poligon zaadresowany: {adr} (zapisz warstwę; '
+                     'Ctrl+Z na warstwie - cofnij)', '#107010')
 
     def _oddzial_poligonu(self, f):
         """(obiekt warstwy ODDZ, w którym leży poligon, błąd). Oddział -
@@ -3303,17 +3374,17 @@ class OknoOpisu(QWidget):
             # baza ma adres, którego nie ma (jeszcze) na warstwie - status
             # zgodności w panelu i "Sprawdź zgodność" pokażą różnicę
             self.panel.przelicz_zgodnosc()
-            QApplication.clipboard().setText(nowy_adr)
+            self._odswiez_zaadresuj()
             co = 'dodano wydzielenie' if nowe_wydz else 'zmieniono adres'
-            self._status(f'{co} {nowy_adr} - adres w schowku, wklej go do '
-                         'ADR_LES poligonu', '#107010')
+            self._status(f'{co} {nowy_adr} - przenieś go do poligonu '
+                         'przyciskiem "Zaadresuj poligon"', '#107010')
             self.iface.messageBar().pushSuccess(
                 'Opis taksacyjny',
-                f'{co.capitalize()}: {nowy_adr} (adres w schowku)'
+                f'{co.capitalize()}: {nowy_adr}'
                 + (f', usunięte puste poziomy: {len(usuniete_poziomy)}'
                    if usuniete_poziomy else '')
-                + '. Do czasu wklejenia adresu do ADR_LES poligonu warstwa '
-                'i baza są niezgodne.')
+                + '. Do czasu zaadresowania poligonu ("Zaadresuj poligon" '
+                'w karcie) warstwa i baza są niezgodne.')
             return True
         self._status('zapisano', '#107010')
         self.iface.messageBar().pushSuccess(
@@ -4082,6 +4153,7 @@ class OknoOpisu(QWidget):
         """Wołane przez panel przy zmianie zaznaczenia na warstwie."""
         if sip.isdeleted(self.lyr):
             return
+        self._odswiez_zaadresuj()
         ids = self.lyr.selectedFeatureIds()
         if len(ids) != 1:
             if self.dane is None:
