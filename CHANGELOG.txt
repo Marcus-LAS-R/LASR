@@ -1,6 +1,25 @@
 CHANGELOG — Wtyczka Las-R
 ==============================
 
+Wersja 2.0lx — 2026-12-10
+------------------------------------------------
+
+1. NOWOŚĆ: Aktualizuj bazę - pole "Dodaj lat" obok przycisku (domyślnie
+   10). Wiek powyżej 20 lat zaokrąglany do pełnej piątki, przyrosty
+   wysokości, pierśnicy i masy liczone proporcjonalnie do liczby lat.
+   Nalot, podrost i podsadzenia nie są postarzane.
+2. NOWOŚĆ: Edytor opisów - przycisk "Zaadresuj poligon" (w miejscu
+   kopiowania do schowka): wpisuje adres wydzielenia z bazy do
+   zaznaczonego poligonu, np. po zmianie 2-b na 2-Lz i "Zapisz".
+   Wymaga zaznaczenia jednego poligonu; gdy adres jest już na innym
+   poligonie - pyta. Adres nadal skopiujesz Ctrl+C z pola adresu.
+3. ZMIANA: Edytor opisów - "Zmień warstwę" zostawia tylko pola
+   potrzebne nowej warstwie (np. po zmianie DRZEW na NAL znikają
+   pierśnica, wysokość, zasobność, zmieszanie i zwarcie). Ctrl+Z cofa.
+4. ZMIANA: Edytor opisów - gdy masa wyliczona z zadrzewienia wychodzi 0
+   (młode gatunki), zasobność zostaje pusta zamiast 0.
+5. NAPRAWA: Edytor opisów - można dodać warstwę podsadzeń (PODS).
+
 Wersja 2.0kx — 2026-12-07
 ------------------------------------------------
 
