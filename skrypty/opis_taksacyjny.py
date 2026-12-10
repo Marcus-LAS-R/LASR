@@ -1015,9 +1015,11 @@ class _GrupaWarstwy(QWidget):
         """Lista warstw, których nie ma jeszcze w wydzieleniu."""
         btn = QToolButton()
         btn.setText('Zmień\nwarstwę')
-        btn.setToolTip('Zmienia kod warstwy, wpisane gatunki zostają. Pola, '
-                       'których nowa warstwa zabrania (np. udział w ZADRZEW), '
-                       'są czyszczone. Do bazy po "Zapisz"; Ctrl+Z - cofnij.')
+        btn.setToolTip('Zmienia kod warstwy, wpisane gatunki zostają. '
+                       'Zostają tylko pola z profilu nowej warstwy (te, po '
+                       'których przechodzi Enter), np. w NAL bez wysokości '
+                       'i zwarcia - pozostałe są czyszczone. Do bazy po '
+                       '"Zapisz"; Ctrl+Z - cofnij.')
         # padding z prawej - miejsce na strzałkę menu, żeby nie zachodziła
         # na tekst
         btn.setStyleSheet('QToolButton { border: none; padding: 0px; '

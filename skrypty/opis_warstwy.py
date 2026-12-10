@@ -469,13 +469,63 @@ def wolne_warstwy(warstwy):
     return [k for k in PRAKTYCZNE if k not in obecne]
 
 
+NAZWY_POL = {'MIXTURE_CD': 'zmieszanie', 'DENSITY_CD': 'zwarcie',
+             'STANDDENSITY_INDEX': 'zadrzewienie', 'PART_CD': 'udział',
+             'SPECIES_AGE': 'wiek', 'BHD': 'pierśnica', 'HEIGHT': 'wysokość',
+             'SITE_CLASS_CD': 'bonitacja', 'VOLUME': 'zasobność'}
+# warstwy ze znanym profilem pól - przy zmianie na nie zostają tylko pola
+# z profilu (Enter); inne kody: czyszczone tylko pola zabronione
+Z_PROFILEM = JAK_DRZEW | JAK_PODROST | {'NAL', 'PRZES', 'ZADRZEW', 'PODSZ',
+                                        'ZAKRZEW'}
+
+
+def profil_gatunku(kod):
+    """Pola gatunku z profilu warstwy, bez warunków zależnych od wartości
+    (wiek >= 20, udział PJD/MJS) - żeby np. w młodym DRZEW nie znikała
+    pierśnica."""
+    return pola_wymagane_gatunku(kod, {'PART_CD': '', 'SPECIES_AGE': 100})
+
+
+def _wyczysc_spoza_profilu(warstwa, kod):
+    """Czyści pola spoza profilu nowej warstwy. Zwraca opisy, np.
+    'zwarcie (Z)', 'wysokość (3 gat.)'."""
+    opisy = []
+    zostaja = pola_wymagane_warstwy(kod)
+    for pole in POLA_WARSTWY:
+        if pole not in zostaja and not pusty(warstwa.get(pole)):
+            opisy.append(f'{NAZWY_POL[pole]} ({warstwa[pole]})')
+            warstwa[pole] = None if pole == 'STANDDENSITY_INDEX' else ''
+    zostaja = profil_gatunku(kod)
+    for pole in POLA_GATUNKU:
+        if pole in zostaja:
+            continue
+        ile = 0
+        for g in warstwa['gatunki']:
+            if not pusty(g.get(pole)):
+                ile += 1
+                g[pole] = '' if pole in ('PART_CD', 'SITE_CLASS_CD') \
+                    else None
+                if pole == 'VOLUME' and 'VOLUME_TEMP' in g:
+                    g['VOLUME_TEMP'] = None
+        if ile:
+            opisy.append(f'{NAZWY_POL[pole]} ({ile} gat.)')
+    return opisy
+
+
 def zmien_warstwe(warstwa, kod):
-    """Zmienia kod warstwy (słownik modelu karty), rekordy zostają. Pola,
-    których nowa warstwa zabrania, są czyszczone - inaczej zapis blokowałyby
-    błędy. Gatunki dostają status nowych: plan_zapisu usuwa starą warstwę
-    i wstawia nową w jednej transakcji. Zwraca opisy wyczyszczonych pól."""
-    wyczyszczone = []
+    """Zmienia kod warstwy (słownik modelu karty), rekordy zostają. Dla
+    warstw ze znanym profilem zostają tylko pola z profilu (jak Enter),
+    reszta jest czyszczona; dla innych kodów - tylko pola, których nowa
+    warstwa zabrania (inaczej zapis blokowałyby błędy). Gatunki dostają
+    status nowych: plan_zapisu usuwa starą warstwę i wstawia nową w jednej
+    transakcji. Zwraca opisy wyczyszczonych pól."""
     warstwa['STOREY_CD'] = kod
+    if kod in Z_PROFILEM:
+        wyczyszczone = _wyczysc_spoza_profilu(warstwa, kod)
+        for g in warstwa['gatunki']:
+            g['SPEC_STOR_INT_NUM'] = None
+        return wyczyszczone
+    wyczyszczone = []
     if kod in UDZIAL_ZAKAZANY:
         udzialy = [str(g['PART_CD']).strip() for g in warstwa['gatunki']
                    if not pusty(g['PART_CD'])]
