@@ -24,7 +24,44 @@ app.initQgis()
 from qgis.core import (  # noqa: E402
     QgsFeature, QgsGeometry, QgsSpatialIndex, QgsVectorLayer)
 from lasr.skrypty.shp_sprawdz_polozenie_opisow import (  # noqa: E402
-    SprawdzPolozenieOpisow, _pomin_warstwe)
+    SprawdzPolozenieOpisow, _liczba_adresow, _pomin_warstwe)
+
+
+def _karty(*numery):
+    """Obiekty adr_upul (pola jak z QField: oddz tekst, wydz liczba)."""
+    lyr = QgsVectorLayer('Point?crs=epsg:2180&field=oddz:string'
+                         '&field=wydz:integer', 'adr_upul', 'memory')
+    fs = []
+    for oddz, wydz in numery:
+        f = QgsFeature(lyr.fields())
+        f['oddz'] = oddz
+        f['wydz'] = wydz
+        fs.append(f)
+    lyr.dataProvider().addFeatures(fs)
+    return list(lyr.getFeatures())
+
+
+class TestLiczbaAdresow(unittest.TestCase):
+    def test_ten_sam_numer_to_jeden_adres(self):
+        self.assertEqual(
+            _liczba_adresow('adr_upul', _karty(('T', 1), ('T', 1))), 1)
+        self.assertEqual(_liczba_adresow(
+            'adr_upul', _karty(('T', 1), ('T', 1), ('T', 1))), 1)
+
+    def test_rozne_numery_liczone(self):
+        self.assertEqual(
+            _liczba_adresow('adr_upul', _karty(('T', 1), ('T', 2))), 2)
+        self.assertEqual(
+            _liczba_adresow('adr_upul', _karty(('T', 1), ('J', 1))), 2)
+
+    def test_bez_numeru_osobno(self):
+        self.assertEqual(
+            _liczba_adresow('adr_upul', _karty((None, None), (None, None))),
+            2)
+
+    def test_inne_warstwy_punkt_po_punkcie(self):
+        self.assertEqual(
+            _liczba_adresow('WYDZ_PKT_stare', _karty(('T', 1), ('T', 1))), 2)
 
 
 class TestDoceloweKlon(unittest.TestCase):

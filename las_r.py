@@ -844,7 +844,7 @@ class LasR:
             "opis_klon, WYDZ_wiele_opisow to "
             "wydzielenia z więcej niż jednym punktem adresowym łącznie "
             "(jeden WYDZ_PKT_stare na wydzieleniu z adr_upul nie jest "
-            "liczony). "
+            "liczony, kilka adr_upul o tym samym numerze to jeden adres). "
             "Sprawdza też, czy pnsw wrysowane w terenie (pomiary/pnsw.shp) "
             "trafiło do docelowej warstwy SHP/PNSW.shp.")
         self.m_aktualizacja_upul.addAction(self.a_sprawdz_polozenie_opisow)

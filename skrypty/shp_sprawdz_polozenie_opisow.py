@@ -25,7 +25,9 @@ warstwa poligonowa WYDZ:
    punkty opis_pkt mają GRUPA='LZ-Ł' (osobny znacznik na każdej części
    kompleksu Lz), liczy się jako jeden logiczny adres, nie jako duplikat;
    pojedynczy punkt WYDZ_PKT_stare na poligonie z adr_upul nie jest
-   liczony (2 i więcej starych punktów - liczone, poligon zgłaszany).
+   liczony (2 i więcej starych punktów - liczone, poligon zgłaszany);
+   kilka adr_upul o dokładnie tym samym numerze (oddz + wydz) to jeden
+   adres.
 
 Obie kontrole uruchamiane, gdy przynajmniej jedna z trzech warstw
 adresowych jest wczytana (brakująca liczy się jako zbiór pusty).
@@ -107,6 +109,36 @@ _WARSTWY_DO_SPRAWDZENIA = [
 # i opis_notatki są sprawdzane tylko pod kątem poza_WYDZ (wyżej), bo nie
 # reprezentują adresu wydzielenia.
 _WARSTWY_ADRESOWE = ['WYDZ_PKT_stare', opis.NAZWA_PUNKTY, 'adr_upul']
+
+
+def _numer_karty(feat):
+    """(oddz, wydz) karty adr_upul - dokładnie jak wpisane (bez spacji na
+    końcach) - albo None, gdy oba pola puste/brak pól."""
+    pola = {p.upper(): p for p in feat.fields().names()}
+    wart = []
+    for nazwa in ('ODDZ', 'WYDZ'):
+        v = feat[pola[nazwa]] if nazwa in pola else None
+        wart.append('' if v is None or str(v).strip() == 'NULL'
+                    else str(v).strip())
+    return tuple(wart) if any(wart) else None
+
+
+def _liczba_adresow(nazwa, feats):
+    """Ile adresów dają punkty jednej warstwy na poligonie. adr_upul
+    o dokładnie tym samym numerze (oddz + wydz) to jeden adres - kilka
+    takich kart na poligonie nie jest duplikatem. Karta bez numeru liczy
+    się osobno."""
+    if nazwa != 'adr_upul':
+        return len(feats)
+    numery = set()
+    bez_numeru = 0
+    for f in feats:
+        nr = _numer_karty(f)
+        if nr is None:
+            bez_numeru += 1
+        else:
+            numery.add(nr)
+    return len(numery) + bez_numeru
 
 
 def _pomin_warstwe(nazwa, per_poligon, wfid):
@@ -238,7 +270,7 @@ class SprawdzPolozenieOpisow:
                                 for f in feats)):
                         licz += 1
                     else:
-                        licz += len(feats)
+                        licz += _liczba_adresow(nazwa, feats)
                 if licz == 0:
                     if wfid not in docelowe_klon:
                         sieroty.append(wfid)
