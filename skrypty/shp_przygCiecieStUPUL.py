@@ -6,7 +6,6 @@ from qgis.core import (
     Qgis, QgsFeature, QgsMessageLog, QgsProject, QgsVectorFileWriter,
     QgsVectorLayer, QgsField, QgsFields,
 )
-import processing
 
 from .baza_wrapper import Baza
 from .shp_dopisz_kody import DopiszKody
@@ -279,11 +278,56 @@ class PrzygotujCiecieStUPUL:
         """WYDZ_PKT_stare = point on surface WYDZ_POL_stare (ta sama
         uproszczona struktura pól, nie pełny zestaw z wpol_temp). Liczone
         w pamięci (bez pośredniego zapisu na dysk) i zapisywane jawnie w
-        UTF-8, tym samym mechanizmem co _buduj_pol_uproszczona."""
-        wynik = processing.run('native:pointonsurface', {
-            'INPUT': wpol_uproszczona,
-            'OUTPUT': 'memory:',
-        })['OUTPUT']
+        UTF-8, tym samym mechanizmem co _buduj_pol_uproszczona.
+
+        Bez native:pointonsurface: processing po cichu pomija obiekty
+        z nieprawidłową geometrią (np. samoprzecięcie pierścienia ze
+        starego UPUL) i takie wydzielenie zostawało bez punktu. Tu
+        nieprawidłowa geometria jest najpierw naprawiana (makeValid),
+        a jej adres trafia do logu."""
+        wynik = QgsVectorLayer('Point?crs=epsg:2180', 'pkt', 'memory')
+        wynik_data = wynik.dataProvider()
+        wynik_data.addAttributes(wpol_uproszczona.fields().toList())
+        wynik.updateFields()
+
+        feats = []
+        naprawione = []
+        bez_punktu = []
+        for feat in wpol_uproszczona.getFeatures():
+            geom = feat.geometry()
+            adr = feat['ADR_LES']
+            if geom is None or geom.isEmpty():
+                bez_punktu.append(adr)
+                continue
+            if not geom.isGeosValid():
+                geom = geom.makeValid()
+                naprawione.append(adr)
+            pkt = geom.pointOnSurface()
+            if pkt is None or pkt.isEmpty():
+                bez_punktu.append(adr)
+                continue
+            nf = QgsFeature(wynik.fields())
+            nf.setAttributes(feat.attributes())
+            nf.setGeometry(pkt)
+            feats.append(nf)
+        wynik_data.addFeatures(feats)
+
+        if naprawione:
+            QgsMessageLog.logMessage(
+                'WYDZ_PKT_stare: nieprawidłowa geometria w WYDZ_POL_stare '
+                f'(naprawiona do wyznaczenia punktu, {len(naprawione)}): '
+                + ', '.join(str(a) for a in naprawione),
+                'Las-R', Qgis.Warning)
+        if bez_punktu:
+            QgsMessageLog.logMessage(
+                'WYDZ_PKT_stare: wydzielenia bez punktu (pusta geometria, '
+                f'{len(bez_punktu)}): '
+                + ', '.join(str(a) for a in bez_punktu),
+                'Las-R', Qgis.Warning)
+            self.iface.messageBar().pushMessage(
+                'UWAGA', f'{len(bez_punktu)} wydzieleń bez punktu '
+                'w WYDZ_PKT_stare - szczegóły w logu Las-R',
+                Qgis.Warning, 15)
 
         QgsVectorFileWriter.writeAsVectorFormatV3(
             wynik, wyj_sc, QgsProject.instance().transformContext(),
