@@ -14,7 +14,10 @@ Polskie znaki w kodach (BMŚW, LŁ, BMWYŻŚW...): stare warstwy bez .cpg
 albo z błędnym .cpg dają "krzaki". Dlatego:
 - warstwa_do_odczytu: gdy wartości STL wyglądają na zepsute, warstwa jest
   czytana ponownie (osobna instancja, warstwa użytkownika bez zmian) w
-  kodowaniu, przy którym wszystkie wartości są czyste,
+  kodowaniu, przy którym wszystkie wartości są czyste. Wyjątek: gdy to
+  kodowanie zgadza się z plikiem .cpg, winne jest ustawienie warstwy
+  w projekcie (np. windows-1250 przy .cpg UTF-8) - wtedy kodowanie
+  warstwy użytkownika jest poprawiane na miejscu,
 - napraw_kod: przy zapisie do bazy wartość spoza słownika bazy jest
   naprawiana (ponowne odkodowanie albo dopasowanie bez ogonków / z '?' w
   miejscu polskiej litery) - tylko przy jednoznacznym trafieniu.
@@ -134,10 +137,36 @@ def napraw_kod(wartosc, slownik):
     return None, False
 
 
+def _norm_kodowanie(kodowanie):
+    """Jedna nazwa dla wariantów zapisu tego samego kodowania (.cpg bywa
+    '1250', 'ANSI 1250', 'CP1250', QGIS podaje 'windows-1250')."""
+    k = (kodowanie or '').strip().upper().replace('_', '-')
+    k = k.replace('ANSI ', '').replace('WINDOWS-', '').replace('CP', '')
+    if k in ('UTF-8', 'UTF8'):
+        return 'UTF-8'
+    if k in ('ISO-8859-2', 'ISO8859-2', '8859-2', '88592'):
+        return 'ISO-8859-2'
+    return k
+
+
+def _kodowanie_cpg(sciezka):
+    """Kodowanie z pliku .cpg obok .shp (znormalizowane) albo ''."""
+    plik = sciezka.split('|')[0]
+    cpg = plik[:-4] + '.cpg' if plik.lower().endswith('.shp') else ''
+    try:
+        with open(cpg, encoding='ascii', errors='ignore') as f:
+            return _norm_kodowanie(f.read())
+    except OSError:
+        return ''
+
+
 def warstwa_do_odczytu(lyr):
     """(warstwa do czytania STL, komunikat albo ''). Gdy wartości STL
-    warstwy mają "krzaki" (brak/zły .cpg), próbuje odczytać ten sam plik
-    w innych kodowaniach i zwraca pierwszą czystą instancję."""
+    warstwy mają "krzaki", próbuje odczytać ten sam plik w innych
+    kodowaniach. Jeśli czyste kodowanie zgadza się z .cpg (plik dobry,
+    złe ustawienie warstwy w projekcie), poprawia kodowanie samej warstwy
+    (o ile nie jest w edycji) i zwraca ją; inaczej (brak/zły .cpg) zwraca
+    osobną, czystą instancję."""
     pole = nazwa_pola_stl(lyr)
     if pole is None:
         return lyr, ''
@@ -163,6 +192,21 @@ def warstwa_do_odczytu(lyr):
                 break
             tmp.setProviderEncoding(kodowanie)
             if all(kod_czysty(w) for w in _wartosci(tmp)):
+                if _kodowanie_cpg(sciezka) == _norm_kodowanie(kodowanie):
+                    stare = lyr.dataProvider().encoding()
+                    if not lyr.isEditable():
+                        lyr.setProviderEncoding(kodowanie)
+                        if all(kod_czysty(w) for w in _wartosci(lyr)):
+                            return lyr, (
+                                f'Warstwa "{lyr.name()}" miała w projekcie '
+                                f'kodowanie {stare}, niezgodne z plikiem '
+                                f'.cpg ({kodowanie}) - zmieniono na '
+                                f'{kodowanie}. Zapisz projekt.')
+                    return tmp, (
+                        f'Warstwa "{lyr.name()}" ma w projekcie kodowanie '
+                        f'{stare}, a plik .cpg {kodowanie} - STL czytam '
+                        f'jako {kodowanie}. Ustaw kodowanie warstwy: '
+                        'Właściwości -> Źródło -> Kodowanie danych.')
                 return tmp, (
                     f'Warstwa "{lyr.name()}" ma błędne kodowanie znaków '
                     f'(brak lub zły plik .cpg) - STL czytam jako '
