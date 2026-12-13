@@ -264,8 +264,17 @@ class NawigatorDock(QDockWidget):
         self.akcja_oznacz.triggered.connect(self.oznacz_i_dalej)
         self.iface.registerMainWindowAction(self.akcja_oznacz, 'F9')
 
+        # sama rejestracja w menedżerze skrótów nie wystarcza - Qt uruchamia
+        # skrót akcji tylko, gdy akcja jest dodana do widocznego widgetu
+        for a in (self.akcja_next, self.akcja_prev, self.akcja_oznacz):
+            self.iface.mainWindow().addAction(a)
+
     def wyrejestruj_skroty(self):
         for a in (self.akcja_next, self.akcja_prev, self.akcja_oznacz):
+            try:
+                self.iface.mainWindow().removeAction(a)
+            except Exception:
+                pass
             try:
                 self.iface.unregisterMainWindowAction(a)
             except Exception:
