@@ -15,13 +15,17 @@ adr_upul - patrz _WARSTWY_ADRESOWE) akurat wczytanych w projekcie, jedna
 punkty ze wszystkich trzech warstw naraz - nie tylko parami), wynik jako
 warstwa poligonowa WYDZ:
 1. "WYDZ_sieroty" (styl WYDZ_bez_kart.qml) - poligony z zerem punktów
-   adresowych łącznie ze wszystkich trzech warstw.
+   adresowych łącznie ze wszystkich trzech warstw. Wyjątek: poligon, na
+   którym leży punkt docelowy (koniec linii) z opis_klon - opis dostanie
+   z klonowania, nie jest sierotą.
 2. "WYDZ_wiele_opisow" (styl WYDZ_z_wieloma_kartami.qml) - poligony z
    więcej niż jednym punktem adresowym łącznie (niezależnie, czy z jednej
    warstwy, czy z kilku naraz - poligon jest "ok" tylko przy dokładnie
-   jednym punkcie w sumie). Wyjątek: multipoligon WYDZ, na którym WSZYSTKIE
+   jednym punkcie w sumie). Wyjątki: multipoligon WYDZ, na którym WSZYSTKIE
    punkty opis_pkt mają GRUPA='LZ-Ł' (osobny znacznik na każdej części
-   kompleksu Lz), liczy się jako jeden logiczny adres, nie jako duplikat.
+   kompleksu Lz), liczy się jako jeden logiczny adres, nie jako duplikat;
+   pojedynczy punkt WYDZ_PKT_stare na poligonie z adr_upul nie jest
+   liczony (2 i więcej starych punktów - liczone, poligon zgłaszany).
 
 Obie kontrole uruchamiane, gdy przynajmniej jedna z trzech warstw
 adresowych jest wczytana (brakująca liczy się jako zbiór pusty).
@@ -103,6 +107,16 @@ _WARSTWY_DO_SPRAWDZENIA = [
 # i opis_notatki są sprawdzane tylko pod kątem poza_WYDZ (wyżej), bo nie
 # reprezentują adresu wydzielenia.
 _WARSTWY_ADRESOWE = ['WYDZ_PKT_stare', opis.NAZWA_PUNKTY, 'adr_upul']
+
+
+def _pomin_warstwe(nazwa, per_poligon, wfid):
+    """Jeden punkt WYDZ_PKT_stare na poligonie z kartą adr_upul nie liczy
+    się do WYDZ_wiele_opisow - stary adres przykryty kartą z terenu to nie
+    błąd (zbędny punkt usuwa "Usuń nadmiarowe stare adresy"). Więcej niż
+    jeden stary punkt na takim poligonie liczy się normalnie (zgłaszany)."""
+    return (nazwa == 'WYDZ_PKT_stare' and
+            len(per_poligon.get(nazwa, {}).get(wfid, [])) == 1 and
+            bool(per_poligon.get('adr_upul', {}).get(wfid)))
 
 
 class SprawdzPolozenieOpisow:
@@ -194,11 +208,20 @@ class SprawdzPolozenieOpisow:
                 zrodlo_pkt = zrodla[opis.NAZWA_PUNKTY]
                 ma_grupa_pkt = 'GRUPA' in [f.name() for f in zrodlo_pkt.fields()]
 
+            # wydzielenia docelowe klonowania (koniec linii opis_klon) -
+            # opis dostaną z KLON, więc nie są sierotami
+            docelowe_klon = set()
+            if opis.NAZWA_KLON in zrodla:
+                docelowe_klon = self._docelowe_klon(
+                    zrodla[opis.NAZWA_KLON], si, sl_wydz)
+
             sieroty = []
             wiele = []
             for wfid in sl_wydz:
                 licz = 0
                 for nazwa, mapa in per_poligon.items():
+                    if _pomin_warstwe(nazwa, per_poligon, wfid):
+                        continue
                     feats = mapa.get(wfid, [])
                     if not feats:
                         continue
@@ -217,7 +240,8 @@ class SprawdzPolozenieOpisow:
                     else:
                         licz += len(feats)
                 if licz == 0:
-                    sieroty.append(wfid)
+                    if wfid not in docelowe_klon:
+                        sieroty.append(wfid)
                 elif licz > 1:
                     wiele.append(wfid)
 
@@ -249,6 +273,7 @@ class SprawdzPolozenieOpisow:
                 adr = adres_lesny(wf)
                 punkty = [f'{nazwa} {opis_punktu(f)}'
                           for nazwa, mapa in per_poligon.items()
+                          if not _pomin_warstwe(nazwa, per_poligon, wfid)
                           for f in mapa.get(wfid, [])]
                 self._dodaj_wp(
                     'WYDZ_wiele_opisow', wf.geometry(), wydz.crs(),
@@ -377,6 +402,27 @@ class SprawdzPolozenieOpisow:
                 if not any(sl_wydz[it].geometry().intersects(pkt)
                            for it in ids):
                     wynik.append((feat, pkt))
+        return wynik
+
+    def _docelowe_klon(self, klon, si, sl_wydz):
+        """Zbiór fid poligonów WYDZ, na których leży punkt docelowy (ostatni
+        wierzchołek każdej części) linii z warstwy opis_klon."""
+        wynik = set()
+        for feat in klon.getFeatures():
+            geom = feat.geometry()
+            if geom is None or geom.isEmpty():
+                continue
+            if geom.isMultipart():
+                linie = geom.asMultiPolyline()
+            else:
+                linie = [geom.asPolyline()]
+            for linia in linie:
+                if not linia:
+                    continue
+                pkt = QgsGeometry.fromPointXY(linia[-1])
+                for wfid in si.intersects(pkt.boundingBox()):
+                    if sl_wydz[wfid].geometry().intersects(pkt):
+                        wynik.add(wfid)
         return wynik
 
     def _zlicz_pkt_na_poligonach(self, zrodlo, si, sl_wydz):

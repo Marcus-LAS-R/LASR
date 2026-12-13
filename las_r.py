@@ -840,8 +840,11 @@ class LasR:
             "opis_notatki i adr_upul leżą na wydzieleniach z warstwy WYDZ. "
             "Punkty poza WYDZ trafiają na osobną, czerwoną warstwę do "
             "korekty. WYDZ_sieroty to wydzielenia bez żadnego adresu "
-            "(WYDZ_PKT_stare/opis_pkt/adr_upul), WYDZ_wiele_opisow to "
-            "wydzielenia z więcej niż jednym punktem adresowym łącznie. "
+            "(WYDZ_PKT_stare/opis_pkt/adr_upul) i bez końca linii "
+            "opis_klon, WYDZ_wiele_opisow to "
+            "wydzielenia z więcej niż jednym punktem adresowym łącznie "
+            "(jeden WYDZ_PKT_stare na wydzieleniu z adr_upul nie jest "
+            "liczony). "
             "Sprawdza też, czy pnsw wrysowane w terenie (pomiary/pnsw.shp) "
             "trafiło do docelowej warstwy SHP/PNSW.shp.")
         self.m_aktualizacja_upul.addAction(self.a_sprawdz_polozenie_opisow)
