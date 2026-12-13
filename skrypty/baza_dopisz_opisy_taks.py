@@ -13,7 +13,8 @@ memory z lokalizacją problemów i zapis do bazy jest wstrzymywany:
 2. Każdy punkt musi leżeć na dokładnie jednym poligonie WYDZ (nie 0 - poza
    WYDZ, nie >1 - nakładające się wydzielenia).
 3. Dwa różne punkty nie mogą leżeć na tym samym wydzieleniu (konflikt przy
-   zapisie AREA_TYPE_CD - który wpis miałby wygrać).
+   zapisie AREA_TYPE_CD - który wpis miałby wygrać). Wyjątek: same punkty
+   LZ-Ł w jednym wydzieleniu (połączone poligony Lz) - jeden wpis.
 4. Punkt GRUPA='LZ-Ł' musi leżeć na wydzieleniu z WYDZ='Lz'.
 5. GRUPA punktu musi być jedną z wartości z `GRUPY_VALIDNE`.
 
@@ -149,7 +150,18 @@ def waliduj_geometrie(pkt_lyr, wydz_lyr):
     wg_wydz = {}
     for pfid, wfid in jednoznaczne.items():
         wg_wydz.setdefault(wfid, []).append(pfid)
-    dublety_wydz = {wfid for wfid, pfidy in wg_wydz.items() if len(pfidy) > 1}
+    # wyjątek: same punkty LZ-Ł w jednym wydzieleniu (połączone poligony Lz
+    # w oddziale, znacznik na każdej części) to jeden adres, nie dublet -
+    # do bazy idzie jeden wpis (pierwszy punkt)
+    lz_nadmiarowe = set()
+    for wfid, pfidy in wg_wydz.items():
+        if len(pfidy) > 1 and all(
+                str(pkt_feats[p]['GRUPA']).strip() == 'LZ-Ł' for p in pfidy):
+            lz_nadmiarowe.update(sorted(pfidy)[1:])
+    dublety_wydz = {
+        wfid for wfid, pfidy in wg_wydz.items()
+        if len([p for p in pfidy if p not in lz_nadmiarowe]) > 1
+    }
     dublety = {
         pfid for wfid in dublety_wydz for pfid in wg_wydz[wfid]
     }
@@ -212,6 +224,7 @@ def waliduj_geometrie(pkt_lyr, wydz_lyr):
          _pole(pkt_feats[pfid], 'INF_ROZNE'), pfid,
          _pole(pkt_feats[pfid], 'STL'), _pole(pkt_feats[pfid], 'POKRYWA'))
         for pfid, wfid in jednoznaczne.items()
+        if pfid not in lz_nadmiarowe
     ]
     return {'ok': True, 'pary': pary}
 
