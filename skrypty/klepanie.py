@@ -53,7 +53,8 @@ def czesci_adresu(adr):
 
 
 def czytaj_raport(sciezka):
-    """Karty z arkusza "Raport kart": [{nr, adr, czesci, obr, klonow}].
+    """Karty z arkusza "Raport kart": [{nr, adr, czesci, obr, klonow,
+    notatki}] (notatki z opis_notatki, kolumna NOTATKI - może jej nie być).
     Wiersze bez karty ('---') pominięte; stary raport (bez ADR_LES) - adr
     pusty, do dopasowania (dopasuj_adresy)."""
     import openpyxl
@@ -84,6 +85,7 @@ def czytaj_raport(sciezka):
                            pole(w, 'ODDZ'), pole(w, 'WYDZ')),
                 'obr': pole(w, 'OBR'),
                 'klonow': int(float(klonow)) if klonow else 0,
+                'notatki': pole(w, 'NOTATKI'),
             })
         return karty
     finally:
@@ -128,6 +130,8 @@ def wiersze_waypointow(karty, stare=()):
         szczegoly = f'Karta: {k["nr"]}\nAdres leśny: {adr}'
         if k['obr'] and k['obr'] != '---':
             szczegoly += f'\nObręb: {k["obr"]}'
+        if k.get('notatki'):
+            szczegoly += f'\nNotatki: {k["notatki"]}'
         w = waypointy.wiersz(
             ZRODLO, SEKCJA, 'ADR_LES', adr, szczegoly,
             obiekt=k['nr'] + STRZALKA + bez_spacji(adr), blad=uwagi)

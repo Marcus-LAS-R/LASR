@@ -106,7 +106,8 @@ INDEKS = {
     'dop_pnsw': _w('PNSW powierzchnie niezalesione dopisz uzupełnij baza',
                    dawne=['Dopisz PNSW']),
     'przyg_rap': _w('raport karty klepanie excel zestawienie numery kart '
-                    'lista'),
+                    'lista KLON_po_klepaniu opis_klon klon notatki '
+                    'opis_notatki NOTATKI_zmiany'),
     'a_fstspec': _w('napraw F_STOREY_SPECIES gatunki piętra warstwy '
                     'kolejność PRZES puste baza naprawa'),
     'klon': _w('klonuj kopiuj opisy wydzielenia podział KLON.txt '

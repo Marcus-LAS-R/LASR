@@ -13,7 +13,8 @@ from PyQt5.QtWidgets import QFileDialog
 
 from .baza_wrapper import Baza
 from .funkcje import wybierz_warstwe_z_kandydatow
-from .aktualizacja_upul.core.utworz_klon_txt import zapisz_plik
+from .aktualizacja_upul.core.utworz_klon_txt import zapisz_plik, \
+    wykonaj as klon_z_odcinkow, wykonaj_notatki
 from .funkcje import aktywna_warstwa_wektorowa, katalog_startowy
 from .edycja_atrybutow import zmien_atrybuty
 from .funkcje import folder_obiektu
@@ -21,6 +22,77 @@ from .znacznik_czasu import znacznik
 from . import waypointy
 
 ZRODLO_WP = 'Sprawdź cięcie'
+
+# warstwy grupy "opis" (warstwa_opisow_dock.py) - bez importu docka
+NAZWA_KLON = 'opis_klon'
+NAZWA_NOTATKI = 'opis_notatki'
+FOLDER_OPIS = 'SHP_opis'
+ZRODLO_OPIS_KLON = 'opis_klon'  # 3. kolumna KLON_po_klepaniu dla odcinków
+
+
+def _adres(wartosc):
+    """ADR_LES jako tekst; pusty, gdy brak pełnego adresu."""
+    if _pusty(wartosc):
+        return ''
+    adr = str(wartosc)
+    return adr if len(adr) > 20 else ''
+
+
+def cele_opis_klon(pary):
+    """Adresy docelowe odcinków opis_klon (z pełnym adresem źródła i celu)."""
+    return {_adres(d) for z, d in pary if _adres(z) and _adres(d)}
+
+
+def dolacz_klony_opisu(pary, do_klepania, wiersze, adm_baza):
+    """Pary (adr_z, adr_do) z odcinków opis_klon -> wiersze arkusza Klony /
+    KLON_po_klepaniu: (kolumny, adr_celu, adr_wzorca, baza, zrodlo).
+    Wiersz wydzielenia źródłowego w do_klepania dostaje +1 w ILE_KLONOW.
+
+    wiersze: adr_les -> (kolumny raportu, indeks w do_klepania albo None).
+    adm_baza: kod obrębu (MUNICIP+COMMUNITY) -> ścieżka bazy.
+    Zwraca (klony, ostrzezenia). Klonuj działa na jednej bazie - źródło
+    i cel z różnych baz są pomijane z ostrzeżeniem."""
+    klony, ostrz = [], []
+    for adr_z, adr_do in pary:
+        adr_z, adr_do = _adres(adr_z), _adres(adr_do)
+        if not adr_z or not adr_do:
+            ostrz.append('opis_klon: odcinek z wydzieleniem bez ADR_LES '
+                         '({} -> {}) - pominięty'.format(adr_z or '?',
+                                                         adr_do or '?'))
+            continue
+        baza = adm_baza.get(adr_do[3:10])
+        if baza is None:
+            ostrz.append('opis_klon: brak bazy dla celu {} - pominięty'
+                         .format(adr_do))
+            continue
+        if adm_baza.get(adr_z[3:10]) != baza:
+            ostrz.append('opis_klon: źródło {} i cel {} w różnych bazach '
+                         '- pominięty'.format(adr_z, adr_do))
+            continue
+        kolumny, _idx = wiersze.get(adr_do, (None, None))
+        if kolumny is None:
+            kolumny = [adr_do[3:6], adr_do[6:10], adr_do[13:17],
+                       adr_do[18:20], '---', '---']
+        elif kolumny[4] != '---':
+            ostrz.append('opis_klon: cel {} ma własną kartę {} - Klonuj '
+                         'pominie go, jeśli będzie już miał opis'.format(
+                             adr_do, kolumny[4]))
+        _kol_z, idx_z = wiersze.get(adr_z, (None, None))
+        if idx_z is not None:
+            do_klepania[idx_z][1] = (do_klepania[idx_z][1] or 0) + 1
+        klony.append((kolumny, adr_do, adr_z, baza, ZRODLO_OPIS_KLON))
+    return klony, ostrz
+
+
+def notatki_wg_adresu(pary):
+    """[(adr_les, treść)] z opis_notatki -> {adr_les: [treści]} (bez
+    pustych notatek)."""
+    wynik = {}
+    for adr, tekst in pary:
+        adr = _adres(adr)
+        if adr and not _pusty(tekst):
+            wynik.setdefault(adr, []).append(str(tekst).strip())
+    return wynik
 
 
 def _pusty(wartosc):
@@ -204,8 +276,65 @@ class SprawdzCiecie:
                                                 ]]
             self.slkart[feat.id()] = _bez_powtorzen(self.slkart[feat.id()])
 
+    def _warstwa_opisu(self, nazwa, typ_geom):
+        """Warstwa grupy "opis" z projektu (po nazwie i typie geometrii),
+        a gdy jej nie ma - plik SHP_opis\\<nazwa>.shp obok folderu SHP
+        warstwy WYDZ (bez dodawania do projektu). None, gdy nie ma żadnej."""
+        for lyr in QgsProject.instance().mapLayers().values():
+            if isinstance(lyr, QgsVectorLayer) and \
+                    lyr.name().upper() == nazwa.upper() and \
+                    lyr.geometryType() == typ_geom:
+                return lyr
+        sc = os.path.join(self.kat, '..', FOLDER_OPIS, nazwa + '.shp')
+        if os.path.isfile(sc):
+            lyr = QgsVectorLayer(os.path.normpath(sc), nazwa, 'ogr')
+            if lyr.isValid():
+                return lyr
+        return None
+
+    def wczytaj_opisy(self):
+        """Odcinki opis_klon i punkty opis_notatki względem WYDZ (te same
+        kontrole co "Utwórz raporty KLON i NOTATKI"). Błąd w którejkolwiek
+        warstwie przerywa raport - warstwa błędów jest już w projekcie.
+        Ustawia self.pary_klon [(adr_z, adr_do)] i self.notatki
+        {adr_les: [treści]}."""
+        self.pary_klon, self.notatki = [], {}
+        klon = self._warstwa_opisu(NAZWA_KLON, QgsWkbTypes.LineGeometry)
+        if klon is not None and klon.featureCount() > 0:
+            pola = [x.name().upper() for x in klon.fields()]
+            if 'ADR_Z' not in pola or 'ADR_DO' not in pola:
+                self.iface.messageBar().pushCritical(
+                    NAZWA_KLON, 'Warstwa nie ma pól ADR_Z/ADR_DO - raport '
+                    'kart nie został utworzony')
+                return False
+            wynik = klon_z_odcinkow(klon, self.wydz)
+            if not wynik['ok']:
+                self.iface.messageBar().pushCritical(
+                    NAZWA_KLON, wynik['komunikat'] +
+                    ' Raport kart nie został utworzony.')
+                return False
+            self.pary_klon = wynik['pary']
+        notatki = self._warstwa_opisu(NAZWA_NOTATKI,
+                                      QgsWkbTypes.PointGeometry)
+        if notatki is not None and notatki.featureCount() > 0:
+            if 'NOTATKA' not in [x.name().upper() for x in notatki.fields()]:
+                self.iface.messageBar().pushCritical(
+                    NAZWA_NOTATKI, 'Warstwa nie ma pola NOTATKA - raport '
+                    'kart nie został utworzony')
+                return False
+            wynik = wykonaj_notatki(notatki, self.wydz)
+            if not wynik['ok']:
+                self.iface.messageBar().pushCritical(
+                    NAZWA_NOTATKI, wynik['komunikat'] +
+                    ' Raport kart nie został utworzony.')
+                return False
+            self.notatki = notatki_wg_adresu(wynik['pary'])
+        return True
+
     def raport_spis_kart(self):
-        rozszerzenie = '*.mdb' if platform.system()[:3] == 'Win' \
+        if not self.wczytaj_opisy():
+            return
+        rozszerzenie ='*.mdb' if platform.system()[:3] == 'Win' \
             else '*.sqlite'
         bazy_kat = QFileDialog().getExistingDirectory(
             None,
@@ -275,45 +404,71 @@ class SprawdzCiecie:
         # powtarzajace sie karty: pierwsze wydzielenie (wg sortowania raportu)
         # jest wzorcem do klepania, pozostale ida do KLON_po_klepaniu - osobno
         # dla kazdej bazy, bo Klonuj odrzuca plik z adresami spoza bazy
+        # cel odcinka opis_klon dostaje opis wskazany odcinkiem - nie jest
+        # klonem wzorca karty (Klonuj przyjąłby tylko pierwszą parę celu)
+        cele_opisu = cele_opis_klon(self.pary_klon)
+        ostrzezenia = []
+
         wzorce = {}  # (baza, nr_robo) -> indeks wiersza wzorca w do_klepania
         do_klepania = []  # [kolumny, ile_klonow, adr_les]
-        klony = []  # (kolumny, adr_celu, adr_wzorca, baza)
+        # (kolumny, adr_celu, adr_wzorca, baza, zrodlo: NR_ROBO / opis_klon)
+        klony = []
+        wiersze = {}  # adr_les -> (kolumny, indeks w do_klepania / None)
         for kolumny, adr, klonowalne in tout:
             # ADR_LES w raporcie - Edytor opisu prowadzi po nim klepanie
             adr_rap = adr if len(adr) > 20 else ''
             if not klonowalne:
+                if adr_rap and adr_rap not in wiersze:
+                    wiersze[adr_rap] = (kolumny, len(do_klepania))
                 do_klepania.append([kolumny, '', adr_rap])
                 continue
             grupa = (adm_baza[adr[3:10]], kolumny[4])
             if grupa not in wzorce:
                 wzorce[grupa] = (len(do_klepania), adr)
+                wiersze.setdefault(adr, (kolumny, len(do_klepania)))
                 do_klepania.append([kolumny, 0, adr_rap])
+                continue
+            wiersze.setdefault(adr, (kolumny, None))
+            if adr in cele_opisu:
+                ostrzezenia.append(
+                    'karta {}: {} ma odcinek opis_klon - klon z karty '
+                    'pominięty'.format(kolumny[4], adr))
                 continue
             idx, adr_wzorca = wzorce[grupa]
             do_klepania[idx][1] += 1
-            klony.append((kolumny, adr, adr_wzorca, grupa[0]))
+            klony.append((kolumny, adr, adr_wzorca, grupa[0], kolumny[4]))
+
+        klony_opisu, ostrz = dolacz_klony_opisu(
+            self.pary_klon, do_klepania, wiersze, adm_baza)
+        klony += klony_opisu
+        ostrzezenia += ostrz
 
         kat_wyj = os.path.normpath(os.path.join(self.kat, '..'))
+
+        def notatki(adr):
+            return ' | '.join(self.notatki.get(adr, []))
 
         wb = openpyxl.Workbook()
         ws = wb.active
         ws.title = 'Raport kart'
-        ws.append(naglowki + ['ILE_KLONOW', 'ADR_LES'])
+        ws.append(naglowki + ['ILE_KLONOW', 'ADR_LES', 'NOTATKI'])
         for kolumny, ile, adr_rap in do_klepania:
-            ws.append(kolumny + [ile or '', adr_rap])
+            ws.append(kolumny + [ile or '', adr_rap, notatki(adr_rap)])
         ws_kl = wb.create_sheet('Klony')
-        ws_kl.append(naglowki + ['ADR_LES', 'ADR_WZORCA', 'BAZA'])
-        for kolumny, adr, adr_wzorca, baza in klony:
+        ws_kl.append(naglowki + ['ADR_LES', 'ADR_WZORCA', 'BAZA', 'ZRODLO',
+                                 'NOTATKI'])
+        for kolumny, adr, adr_wzorca, baza, zrodlo in klony:
             ws_kl.append(
-                kolumny + [adr, adr_wzorca, os.path.basename(baza)])
+                kolumny + [adr, adr_wzorca, os.path.basename(baza),
+                           'karta' if zrodlo != ZRODLO_OPIS_KLON else zrodlo,
+                           notatki(adr)])
         wb.save(os.path.join(kat_wyj, 'raport_nr_robocze.xlsx'))
 
-        # trzecia kolumna = numer klonowanego opisu (NR_ROBO), tylko
-        # informacyjnie - Klonuj ja pomija
-        pary_baz = {}  # baza -> [(adr_wzorca, adr_celu, nr_robo)]
-        for kolumny, adr, adr_wzorca, baza in klony:
-            pary_baz.setdefault(baza, []).append(
-                (adr_wzorca, adr, kolumny[4]))
+        # trzecia kolumna = numer klonowanego opisu (NR_ROBO) albo
+        # "opis_klon" - tylko informacyjnie, Klonuj ja pomija
+        pary_baz = {}  # baza -> [(adr_wzorca, adr_celu, nr_robo/opis_klon)]
+        for kolumny, adr, adr_wzorca, baza, zrodlo in klony:
+            pary_baz.setdefault(baza, []).append((adr_wzorca, adr, zrodlo))
         pliki = []
         for baza, pary in pary_baz.items():
             nazwa = 'KLON_po_klepaniu.txt'
@@ -323,11 +478,32 @@ class SprawdzCiecie:
             zapisz_plik(pary, os.path.join(kat_wyj, nazwa))
             pliki.append(nazwa)
 
+        # notatki do przeniesienia do opisów - ten sam format co
+        # "Utwórz raporty KLON i NOTATKI"
+        if self.notatki:
+            zapisz_plik([(adr, t) for adr, teksty in self.notatki.items()
+                         for t in teksty],
+                        os.path.join(kat_wyj, 'NOTATKI_zmiany.txt'))
+            pliki.append('NOTATKI_zmiany.txt')
+
+        for o in ostrzezenia:
+            QgsMessageLog.logMessage(o, 'Las-R', Qgis.Warning)
+
         kom = 'Zapisano raport z kartami'
+        if klony:
+            kom += ' ({} wydz. do klonowania po klepaniu, w tym {} z {})' \
+                .format(len(klony), len(klony_opisu), NAZWA_KLON)
+        if self.notatki:
+            kom += ', notatki: {}'.format(
+                sum(len(x) for x in self.notatki.values()))
         if pliki:
-            kom += ' ({} wydz. do klonowania po klepaniu: {})'.format(
-                len(klony), ', '.join(pliki))
-        self.iface.messageBar().pushSuccess('OK', kom)
+            kom += ' - ' + ', '.join(pliki)
+        if ostrzezenia:
+            self.iface.messageBar().pushWarning(
+                'Raport kart', kom + '. Uwagi: {} (patrz Log LAS-R)'.format(
+                    len(ostrzezenia)))
+        else:
+            self.iface.messageBar().pushSuccess('OK', kom)
 
     def raport_rozbieznosci(self):
         wydz_bez = [str(k) for k, v in self.slkart.items() if len(v) == 0]

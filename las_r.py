@@ -625,7 +625,9 @@ class LasR:
         )
         self.przyg_rap.setToolTip(
             "Tworzy zestawienie (Excel) numerów kart pomiarowych do wpisania "
-            "(\"klepania\") do bazy.")
+            "(\"klepania\") do bazy. Powtarzające się karty i odcinki "
+            "warstwy opis_klon trafiają do KLON_po_klepaniu.txt, notatki "
+            "z opis_notatki - do raportu i NOTATKI_zmiany.txt.")
         self.m_rozlicz_pow.addAction(self.przyg_rap)
         self.przyg_rap.triggered.connect(self.raport_kart_ciecia)
 
