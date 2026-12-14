@@ -1,6 +1,57 @@
 CHANGELOG — Wtyczka Las-R
 ==============================
 
+Wersja 2.0mx — 2026-12-15
+------------------------------------------------
+
+1. NOWOŚĆ: Testowe -> "Wykonaj obliczenia końcowe" - obliczenia końcowe
+   Taksatora PU dla wskazanych baz bez otwierania Taksatora. Liczy na
+   kopii i podmienia bazę dopiero po pełnym sukcesie (wcześniej kopia
+   bazy), każdy błąd pokazuje z opisem, co poprawić. W oknie: okres
+   obowiązywania i "Stan na ewidencji" (zmiana wpisywana do bazy).
+2. NOWOŚĆ: Obliczenia końcowe - za długie nazwy form ochrony (ponad 30
+   znaków, przez które Taksator przerywa obliczenia w połowie) od razu
+   w tabeli do poprawy: licznik znaków, "Podpowiedz skróty" (PK, OChK,
+   SOO, rez. ...), zapis do bazy po kopii.
+3. NOWOŚĆ: Obliczenia końcowe - kontrole przed obliczeniami: "Kontrola
+   ogólna" (domyślnie włączona; np. gatunek panujący z kodem dłuższym
+   niż 5 znaków, kody niepasujące do słownika) i "Kontroluj wg SULMN"
+   (domyślnie wyłączona; wielkość liter, spacje, listy dopuszczonych).
+   Defekty do poprawy jeden po drugim: Zapisz / Pomiń / Pomiń wszystko,
+   poprawka od razu dla wszystkich wydzieleń z tą samą wartością.
+4. NOWOŚĆ: Edytor opisów - zmiana adresu na Lz, które już jest
+   w oddziale, dołącza wydzielenie do tego Lz (wymaga rodzaju LZ-Ł;
+   powierzchnia i działki przechodzą na Lz, opis wydzielenia usuwany).
+   Wszystkie poligony Lz muszą leżeć w jednym oddziale warstwy ODDZ;
+   Lz w innej grupie - tylko ostrzeżenie.
+5. ZMIANA: Edytor opisów - błędy w opisie (czerwone) nie blokują
+   zapisu: ostrzeżenie z wyborem "Zapisz mimo błędów".
+6. ZMIANA: Stwórz raport kart do klepania - uwzględnia klony z opis_klon
+   i notatki z opis_notatki (kolumna NOTATKI, notatki w Nawigatorze).
+7. ZMIANA: Rozlicz powierzchnie - w błędach Ls dopisane, czego brakuje:
+   "Brak DZKAT i Ls", "Brak Ls" albo "Brak DZKAT" (wg ostatniego raportu
+   DZKAT).
+8. ZMIANA: Przygotuj stare WYDZ do cięcia - dodatkowa sekcja "Przygotuj
+   WYDZ do cięcia" (po zaznaczeniu robi też to); przed nadpisaniem
+   istniejącej warstwy pyta.
+9. ZMIANA: Raporty naprawy F_STOREY_SPECIES, rozliczenia powierzchni
+   i zabiegów zapisywane w folderze Raporty obok bazy, starsze
+   w Raporty/Archiwum.
+10. ZMIANA: Dopisz/sprawdź zabiegi - zdania dopisywane przez generator
+   do Informacji różnych, których zabiegi już nie wymagają, są usuwane
+   (z wpisem w raporcie); zdanie poprawione ręcznie (wielkość liter,
+   odstępy) nie jest dopisywane drugi raz.
+11. NAPRAWA: Dopisz/sprawdź zabiegi - apostrof w Informacjach różnych nie
+   blokuje już zapisu.
+12. NAPRAWA: Przygotuj cięcie starego UPUL - wydzielenia z uszkodzoną
+   geometrią dostają punkt WYDZ_PKT_stare.
+13. NAPRAWA: Nawigator - skróty F7/F8/F9 działają w całym oknie QGIS.
+14. NAPRAWA: STL ze starych WYDZ - złe kodowanie ustawione w projekcie
+   poprawiane na miejscu (komunikat "Zapisz projekt").
+15. ZMIANA: Sprawdź cięcie starych WYDZ i Dopisz generyczne OT - mniej
+   fałszywych dubletów (adr_upul ze starym punktem, kilka punktów LZ-Ł
+   na połączonym Lz, cel opis_klon).
+
 Wersja 2.0lx — 2026-12-10
 ------------------------------------------------
 
