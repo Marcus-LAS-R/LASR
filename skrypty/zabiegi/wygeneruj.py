@@ -1,4 +1,26 @@
+import re
 from typing import Union, Tuple
+
+
+def wzorzec_zdania(zdanie):
+    """Regex zdania generatora w Informacjach różnych: bez wielkości liter
+    i z dowolnymi odstępami (zdanie poprawione ręcznie w ten sposób też
+    jest rozpoznane); interpunkcja dokładnie - np. "D-stan do przebud.,"
+    nie łapie "D-stan do przebudowy ze wzg...". Z odstępami przed zdaniem
+    (usuwane razem z nim)."""
+    slowa = zdanie.split()
+    return re.compile(r'\s*' + r'\s+'.join(re.escape(s) for s in slowa),
+                      re.IGNORECASE)
+
+
+def ma_zdanie(tekst, zdanie):
+    return wzorzec_zdania(zdanie).search(tekst or '') is not None
+
+
+def usun_zdanie(tekst, zdanie):
+    """(tekst bez zdania, czy usunięto)."""
+    nowy, ile = wzorzec_zdania(zdanie).subn('', tekst or '')
+    return nowy, ile > 0
 
 
 class Generuj:
@@ -246,11 +268,13 @@ class Generuj:
 
         if typ not in self.uw_sl:
             return
+        self.uwagi_typy.add(typ)
 
         dl_uwagi_baza = len(self.uwagi)
-        # uwaga jest już wpisana, nie ma co dublować
+        # uwaga jest już wpisana (także poprawiona ręcznie: inna wielkość
+        # liter, odstępy), nie ma co dublować
         for key in ['c', 's']:
-            if self.uw_sl[typ][key] in self.uwagi:
+            if ma_zdanie(self.uwagi, self.uw_sl[typ][key]):
                 return
 
         wpis = False
@@ -263,6 +287,21 @@ class Generuj:
 
         if not wpis:
             self.uw_raport.append(self.uw_sl[typ]['r'])
+
+    def usun_nieaktualne_uwagi(self) -> list:
+        """Usuwa z Informacji różnych zdania generatora (uw_sl), których
+        wygenerowane teraz zabiegi już nie wymagają (np. d-stan nie jest już
+        do przebudowy). Tylko przy Dopisz. Zwraca usunięte zdania (do
+        raportu)."""
+        usuniete = []
+        for typ, zdania in self.uw_sl.items():
+            if typ in self.uwagi_typy:
+                continue
+            for key in ['c', 's']:
+                self.uwagi, ok = usun_zdanie(self.uwagi, zdania[key])
+                if ok:
+                    usuniete.append(zdania[key].strip())
+        return usuniete
 
     def zab_dstan_odn_reb(self):
         """Jezeli użyszkodnik wpisał jakąś rębnie to zabiegi generujemy dla

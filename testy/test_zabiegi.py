@@ -386,7 +386,10 @@ def test_modyfikacja_zabiegu_glowna_metoda_tp(baza_pusta):
 
     assert len(w.zabiegi) == 1
     assert val[0][1] == 'TP'
-    assert w.uw_baza == []
+    # bez błędów zapisu; usunięcie nieaktualnego zdania generatora (np.
+    # o następstwie cięć dopisanego przez wcześniejszy test) to nie błąd
+    assert [x for x in w.uw_baza
+            if not x.startswith('Usunięto z Informacji różnych')] == []
 
 
 def test_modyfikacja_zabiegu_glowna_metoda_cp(baza_pusta):

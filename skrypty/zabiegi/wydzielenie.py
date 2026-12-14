@@ -86,6 +86,9 @@ class Wydzielenie(ZabiegiSlownik, Wpisz, Generuj, Sprawdz):
         self.uw_baza = []  # tablica z uw. z wpisywana do bazy...
         self.uwagi = ''  # strz uwagami w bazie+uzup, max dł 255 znaków!!!
         self.uwagi_org = ''  # strz uwagami w bazie, max dł 255 znaków!!!
+        # typy zdań (uw_sl), których wymagają wygenerowane zabiegi - pozostałe
+        # zdania generatora są przy Dopisz usuwane jako nieaktualne
+        self.uwagi_typy = set()
 
         # tabela z wygenerowanymi zabiegami w postaci:
         # [[zab: pow], ...] kolejnosc ma znaczenie!

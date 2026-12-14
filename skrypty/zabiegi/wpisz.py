@@ -29,6 +29,10 @@ class Wpisz:
 
         # metoda sama ogarnia czy zmienic powierzchnie czy nie
         self._dopisz_zabiegi()
+        # zdania generatora, których zabiegi już nie wymagają - do usunięcia
+        for zdanie in self.usun_nieaktualne_uwagi():
+            self.uw_baza.append('Usunięto z Informacji różnych (nieaktualne):'
+                                f' "{zdanie}"')
         # zapisz uwagi niezależnie od tego czy jakiś zabieg był dopisywany
         # (wygeneruj_uwagi_do_dopisania mogło zmienić self.uwagi bez zapisu)
         self.uzupelnij_uwagi()
@@ -166,9 +170,11 @@ class Wpisz:
                 )
                 return False
 
-            sql = f'update f_subarea set subarea_info=\'{self.uwagi}\' ' + \
-                f'where arodes_int_num={self.aid};'
-            res = self.baza.wpisz(sql)
+            # z parametrem - apostrof w opisie nie psuje zapytania; pusty
+            # opis -> NULL
+            res = self.baza.wpisz_tab([
+                'update f_subarea set subarea_info = ? '
+                'where arodes_int_num = ?;', (self.uwagi or None, self.aid)])
             if not res:
                 self.uw_baza.append(
                     f'Nie udało się pisać opisu do f_subarea: {self.uwagi}'
