@@ -950,19 +950,21 @@ class SprawdzRozliczenie():
         ]
         bbledow = True
         braki_ls = self._braki_z_raportu_ls()
+        braki_dzkat = raporty_ls.brakujace_dzkat_obok_bazy(
+            os.path.dirname(os.path.abspath(self.baza.baza)))
 
         for t in ttt:
             if len(t[0]) > 0:
                 bbledow = False
                 QgsMessageLog.logMessage(
                     '\n' + t[1] + str(len(t[0])) + '\n' +
-                    self.opis_bledow_ls(t[0], '\t', braki_ls),
+                    self.opis_bledow_ls(t[0], '\t', braki_ls, braki_dzkat),
                     'Las-R',
                     Qgis.Warning
                 )
 
                 self.wypis += '\n\n' + t[1] + str(len(t[0])) + '\n' + \
-                    self.opis_bledow_ls(t[0], ' ', braki_ls)
+                    self.opis_bledow_ls(t[0], ' ', braki_ls, braki_dzkat)
 
         if bbledow:
             QgsMessageLog.logMessage(
@@ -987,15 +989,26 @@ class SprawdzRozliczenie():
             os.path.dirname(os.path.abspath(self.baza.baza)))
 
     @staticmethod
-    def opis_bledow_ls(bledy, separator, braki_ls):
-        """Lista [[LANDID, POW_ROZL, POW_REJ], ...] jako tekst: Ls z raportu
-        braków dostaje po tabulatorze 'brak Ls', a gdy raportu Ls nie ma
-        (braki_ls None) - nad listą jedna linia 'brak raportu Ls'."""
+    def opis_bledow_ls(bledy, separator, braki_ls, braki_dzkat=None):
+        """Lista [[LANDID, POW_ROZL, POW_REJ], ...] jako tekst. Po
+        tabulatorze, czego brakuje w warstwach: 'Brak DZKAT i Ls' (działka
+        w brakach najnowszego raportu DZKAT i Ls w brakach raportu Ls),
+        'Brak Ls' albo 'Brak DZKAT'. Gdy raportu Ls/DZKAT nie ma (None) -
+        nad listą linia 'brak raportu Ls' / 'brak raportu DZKAT'."""
         linie = ['brak raportu Ls'] if braki_ls is None else []
+        if braki_dzkat is None:
+            linie.append('brak raportu DZKAT')
         for line in bledy:
             tekst = separator.join([line[0], str(line[1]), str(line[2])])
-            if braki_ls and line[0].upper() in braki_ls:
-                tekst += '\tbrak Ls'
+            brak_ls = bool(braki_ls) and line[0].upper() in braki_ls
+            brak_dz = bool(braki_dzkat) and \
+                raporty_ls.parcelid_z_landid(line[0]) in braki_dzkat
+            if brak_ls and brak_dz:
+                tekst += '\tBrak DZKAT i Ls'
+            elif brak_ls:
+                tekst += '\tBrak Ls'
+            elif brak_dz:
+                tekst += '\tBrak DZKAT'
             linie.append(tekst)
         return '\n'.join(linie)
 

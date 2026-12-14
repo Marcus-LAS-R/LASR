@@ -105,5 +105,41 @@ class TestRaportyLs(unittest.TestCase):
         self.assertIsNone(rl.najnowszy_raport(self.tmp.name))
 
 
+# fragment raportu z przygotuj_dzkat / baza_kontrola_dzkat
+DZKAT = ('---RAPORT----\n\nBrakujące działki leśne: 2\n\n\n'
+         '---BRAKUJACE DZIALKI LEŚNE--------------\n'
+         'Brakujace dzialki lesne w shp: 2\n\n'
+         '12010650002.1151\t0.19\n12010650002.574/2\t0.25\n' +
+         45 * '-' + '\n\n\n'
+         '-----DZIALKI ZDUBLOWANE------------------------\n'
+         'Dzialki zdublowane: 1\n\n12010650002.9\n' + 45 * '-' + '\n')
+
+
+class TestRaportyDzkat(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_sekcja_brakujacych_dzialek(self):
+        sc = _zapisz(self.tmp.name, 'dzkat_raport_x.txt', DZKAT)
+        self.assertEqual(rl.brakujace_dzkat(sc),
+                         {'12010650002.1151', '12010650002.574/2'})
+
+    def test_najnowszy_z_tworzenia_lub_kontroli(self):
+        _zapisz(self.tmp.name, 'dzkat_raport_a.txt', DZKAT, 1000)
+        _zapisz(self.tmp.name, 'dzkat_kontrola_b.txt', 'RAPORT', 2000)
+        _zapisz(self.tmp.name, 'ls_raport_c.txt', RAPORT, 3000)
+        self.assertEqual(rl.brakujace_dzkat_obok_bazy(self.tmp.name), set())
+
+    def test_brak_raportu_dzkat(self):
+        _zapisz(self.tmp.name, 'ls_raport_c.txt', RAPORT)
+        self.assertIsNone(rl.brakujace_dzkat_obok_bazy(self.tmp.name))
+
+    def test_parcelid_z_landid(self):
+        self.assertEqual(rl.parcelid_z_landid('12010650002.574/2.LsIV'),
+                         '12010650002.574/2')
+
 if __name__ == '__main__':
     unittest.main()
