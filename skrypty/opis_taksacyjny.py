@@ -137,7 +137,7 @@ RAMKA_PANELU = ('QFrame#{0} {{ border: 1px solid rgba(128, 128, 128, 170); '
 
 SZARY = QColor(225, 225, 225)
 ZMIENIONE = QColor(214, 234, 255)   # zmienione, niezapisane
-BLEDNE = QColor(255, 196, 196)      # reguła twarda - blokuje zapis
+BLEDNE = QColor(255, 196, 196)      # reguła twarda - ostrzeżenie przy zapisie
 OSTRZEGAWCZE = QColor(255, 240, 170)  # ostrzeżenie - zapis możliwy
 MAX_INFO = 255  # F_SUBAREA.SUBAREA_INFO VARCHAR(255)
 RODZAJ_INNE_WYL = 'INNE WYL'  # podgląd PPM pokazuje wtedy Informacje różne
@@ -1866,8 +1866,8 @@ class OknoOpisu(QWidget):
         self.btn_zapisz = QPushButton('Zapisz')
         self.btn_zapisz.setToolTip(
             'Zapisuje zmiany wydzielenia w bazie (jedna transakcja; przed '
-            'pierwszą zmianą w sesji - kopia bazy). Błędy (czerwone) '
-            'blokują zapis.')
+            'pierwszą zmianą w sesji - kopia bazy). Przy błędach '
+            '(czerwone) - ostrzeżenie z możliwością zapisu mimo błędów.')
         self.btn_zapisz.clicked.connect(self.zapisz)
         self.pasek.addWidget(self.btn_zapisz)
         glowny.addWidget(self.pasek_funkcji)
@@ -3196,11 +3196,7 @@ class OknoOpisu(QWidget):
                                 f'{blad_adr}')
             return False
         bledy = self._lista_bledow()
-        if bledy:
-            QMessageBox.warning(
-                self, 'Nie zapisano - błędy w opisie',
-                'Popraw błędy (czerwone komórki) i zapisz ponownie:\n\n- ' +
-                '\n- '.join(bledy[:20]) + ('\n- ...' if len(bledy) > 20 else ''))
+        if bledy and not self._zapisac_mimo_bledow(bledy):
             return False
         poligon = self._poligon_nowego() if self.aint is None else None
         if poligon is not None:
@@ -3386,10 +3382,32 @@ class OknoOpisu(QWidget):
                 + '. Do czasu zaadresowania poligonu ("Zaadresuj poligon" '
                 'w karcie) warstwa i baza są niezgodne.')
             return True
+        if bledy:
+            self._status(f'zapisano z błędami ({len(bledy)}) - popraw opis',
+                         '#b00000')
+            self.iface.messageBar().pushWarning(
+                'Opis taksacyjny', f'Zapisano zmiany z błędami w opisie: '
+                f'{self.adres_bazy} ({len(bledy)})')
+            return True
         self._status('zapisano', '#107010')
         self.iface.messageBar().pushSuccess(
             'Opis taksacyjny', f'Zapisano zmiany: {self.adres_bazy}')
         return True
+
+    def _zapisac_mimo_bledow(self, bledy):
+        """Błędy twarde (czerwone) nie blokują zapisu - ostrzeżenie z listą
+        i wybór: wrócić i poprawić (domyślnie) albo zapisać mimo to."""
+        okno = QMessageBox(
+            QMessageBox.Warning, 'Błędy w opisie',
+            'W opisie są błędy (czerwone komórki) - popraw je:\n\n- ' +
+            '\n- '.join(bledy[:20]) + ('\n- ...' if len(bledy) > 20 else '') +
+            '\n\nZapisać mimo błędów?', QMessageBox.NoButton, self)
+        tak = okno.addButton('Zapisz mimo błędów', QMessageBox.AcceptRole)
+        nie = okno.addButton('Wróć i popraw', QMessageBox.RejectRole)
+        okno.setDefaultButton(nie)
+        okno.setEscapeButton(nie)
+        okno.exec_()
+        return okno.clickedButton() is tak
 
     def _poligon_nowego(self):
         """fid poligonu nowego wydzielenia, jeśli nadal jest na warstwie

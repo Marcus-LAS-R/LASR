@@ -3,7 +3,7 @@ plan zapisu do bazy (bez interfejsu; używane przez opis_taksacyjny.py).
 
 Reguły z F_ERROR_DIC Taksatora, zawężone i sprawdzone na bazach z
 materialy (krok 2, 24 bazy z opisem, ~100 tys. gatunków):
-- twarde (BLAD - blokują zapis): zgodne z danymi Taksatora w 98-100%,
+- twarde (BLAD - ostrzeżenie przy zapisie, zapis mimo to możliwy): zgodne z danymi Taksatora w 98-100%,
 - ostrzeżenia (OSTRZ - zapis możliwy): braki pomiarów, limity - decyzja
   użytkownika: brakujące pomiary tylko ostrzegają.
 
@@ -269,8 +269,8 @@ def wczytaj_tablice_bonitacji(cur):
 # Kontrola przy klepaniu (Edytor opisu): wpisana wartość wobec tablicowej
 # dla gatunku, wieku i bonitacji; bez bonitacji - wobec zakresu wszystkich
 # klas dla gatunku i wieku. Pierśnica: stosunek do tablicy, wysokość:
-# odchylenie względne. Żółte - ostrzeżenie, czerwone - błąd (blokuje
-# zapis). Gatunki bez własnej tablicy - gatunek tablicowy (HEIGHT_GRP),
+# odchylenie względne. Żółte - ostrzeżenie, czerwone - błąd (ostrzega
+# przy zapisie). Gatunki bez własnej tablicy - gatunek tablicowy (HEIGHT_GRP),
 # IA poza SO* jak I, 0 w tablicy jak 1. Tylko warstwy z tablicami
 # drzewostanu (JAK_DRZEW i PRZES), wiek spoza tablicy - bez kontroli.
 WARSTWY_KONTROLI_TABLIC = JAK_DRZEW | {'PRZES'}
