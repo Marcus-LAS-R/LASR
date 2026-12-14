@@ -137,6 +137,7 @@ from .skrypty import spakuj_do_opiniowania
 from .skrypty import przygotuj_na_wylozenia
 from .skrypty import plyty_na_oddanie
 from .skrypty import tpu_raporty
+from .skrypty import tpu_obliczenia
 from .skrypty import wykaz_rozbieznosci
 from .skrypty import zestawienie_powierzchni
 from .skrypty.testowe import eksport_shp_gml
@@ -676,6 +677,18 @@ class LasR:
             "uszkodzenia (jak Uzupełnij uszkodzenia w bazie).")
         self.m_rozlicz_pow.addAction(self.dop_zab_nowe)
         self.dop_zab_nowe.triggered.connect(self.zabiegi_nowe)
+
+        self.a_obliczenia_koncowe = QAction(
+            QIcon(None), "Wykonaj obliczenia końcowe",
+            self.iface.mainWindow()
+        )
+        self.a_obliczenia_koncowe.setToolTip(
+            "Obliczenia końcowe Taksatora PU (etaty, przyrosty, formy "
+            "ochrony, udziały) dla wskazanych baz - bez otwierania "
+            "Taksatora. Liczy na kopii, bazę podmienia dopiero po pełnym "
+            "sukcesie; każdy błąd - okno z opisem, co poprawić.")
+        self.m_rozlicz_pow.addAction(self.a_obliczenia_koncowe)
+        self.a_obliczenia_koncowe.triggered.connect(self.obliczenia_koncowe)
 
         self.m_rozlicz_pow.addSeparator()
 
@@ -2578,6 +2591,9 @@ class LasR:
 
     def tpu_raporty(self):
         tpu_raporty.uruchom(self.iface)
+
+    def obliczenia_koncowe(self):
+        tpu_obliczenia.uruchom(self.iface)
 
     def dopisz_adradm(self):
         shp_uzup_adradm.DodajIUzupelnijAdm()

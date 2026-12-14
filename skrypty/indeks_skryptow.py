@@ -150,7 +150,8 @@ INDEKS = {
     'a_przyg_dotaks': _w('DOTAKS dotaks warstwy porównanie stary nowy opis '
                          'nielas', dawne=['Przygotuj warstwy dotaks']),
     'a_przyg_stare_wydz': _w('stare wydzielenia WYDZ cięcie przygotuj '
-                             'poprzedni plan metadane',
+                             'poprzedni plan metadane LS WYDZ do cięcia '
+                             'nowe wydzielenia',
                              dawne=['Przygotuj stare wydzielenia do '
                                     'cięcia']),
     'a_warstwa_opisow': _w(
@@ -310,6 +311,11 @@ INDEKS = {
                      'rozliczenia gminy obręby xlsx Excel całość'),
     'a_kontrola_terenowa': _w('materiały kontrola terenowa mapy '
                               'zestawienia teren generuj'),
+    'a_obliczenia_koncowe': _w('wykonaj obliczenia końcowe TPU Taksator PU '
+                               'etat etaty przyrost F_GLOBAL F_ETAT policz '
+                               'bazę formy ochrony udziały okres '
+                               'obowiązywania stan na ewidencji '
+                               'modernizacja F_PARAMETER'),
     'a_tpu_raporty': _w('zestawienia raportów TPU Taksator PU raporty xlsx '
                         'zestawienie raportów opis taksacyjny obręby '
                         'wykaz działek właścicieli TPM generuj'),

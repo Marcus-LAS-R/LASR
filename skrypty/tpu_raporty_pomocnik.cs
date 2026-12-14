@@ -17,9 +17,17 @@
 //   tpu_raporty.exe <katalog Taksatora> raporty <baza.mdb> <plik zadań>
 //       plik zadań (UTF-8): linie "<nr>\t<id raportu>\t<obręb>\t<plik .xls>"
 //       -> OK <nr> | BLAD <nr> <opis>
+//   tpu_raporty.exe <katalog Taksatora> oblicz <baza.mdb>
+//       "Obliczenia końcowe" Taksatora (okno FormObliczeniaKoncowe bez
+//       pokazywania, worker_DoWork synchronicznie - jak przycisk Zastosuj);
+//       -> UWAGA - <opis> (uwagi obliczeń) ... WYNIK <status> <liczba uwag>
+//       Biblioteka obliczeń pisze też na wyjście swoje linie (zapytania SQL)
+//       - wtyczka bierze tylko linie ze znanym pierwszym polem.
 // Błąd ogólny: BLAD - <opis>, kod wyjścia 1. Baza bez hasła (wtyczka podaje
 // kopię skompaktowaną bez hasła).
 using System;
+using System.Collections;
+using System.ComponentModel;
 using System.IO;
 using System.Reflection;
 using System.Text;
@@ -86,6 +94,7 @@ public class TpuRaporty : MarshalByRefObject
                 case "wersja": return Wersja(a[2], false);
                 case "aktualizuj": return Wersja(a[2], true);
                 case "raporty": return Raporty(a[2], a[3]);
+                case "oblicz": return Oblicz(a[2]);
             }
             Console.WriteLine("BLAD\t-\tnieznane polecenie " + a[1]);
             return 1;
@@ -160,6 +169,82 @@ public class TpuRaporty : MarshalByRefObject
         Console.WriteLine("WERSJA\t" + przed + "\t" +
                           u.GetProperty("DBVersion").GetValue(inst, null));
         return 0;
+    }
+
+    // Obliczenia końcowe (TaksatorPU.exe, FormObliczeniaKoncowe): metoda
+    // i okres z F_PARAMETER bazy, opcji w oknie nie ma. Wersja struktury
+    // musi być zgodna (sprawdza wtyczka przed wywołaniem - tu jeszcze raz).
+    int Oblicz(string baza)
+    {
+        var q = reports.GetType("ReportsHelper.QuietMode");
+        object o = System.Runtime.Serialization.FormatterServices
+            .GetUninitializedObject(q);
+        var init = q.GetMethod("InitializeDataBase", Wszystkie, null,
+            new[] { typeof(string), typeof(string), typeof(string) }, null);
+        if (!(bool)init.Invoke(o, new object[] { baza, "", "" }))
+        {
+            Console.WriteLine("BLAD\t-\tnie udało się podłączyć bazy");
+            return 1;
+        }
+        object bm = q.GetField("m_baseManager", Wszystkie).GetValue(o);
+        var u = Assembly.LoadFrom(Path.Combine(kat,
+            "TaxusSI.ForesTax.Data.dll"))
+            .GetType("TaxusSI.ForesTax.Data.ForesTaxDBUpdate");
+        object inst = u.GetProperty("Instance").GetValue(null, null);
+        u.GetProperty("BaseManager").SetValue(inst, bm, null);
+        object ver = u.GetProperty("DBVersion").GetValue(inst, null);
+        object wym = u.GetField("CurrentDBVersion", Wszystkie).GetValue(null);
+        if (Convert.ToInt32(ver) != Convert.ToInt32(wym))
+        {
+            Console.WriteLine("BLAD\t-\tstruktura bazy " + ver +
+                              " inna niż wymaga Taksator (" + wym + ")");
+            return 1;
+        }
+        var tpu = Assembly.LoadFrom(Path.Combine(kat, "TaksatorPU.exe"));
+        var tf = tpu.GetType(
+            "TaxusSI.TaksatorBasic.Windows.Forms.FormObliczeniaKoncowe");
+        object form = Activator.CreateInstance(tf, true);
+        try
+        {
+            tf.GetMethod("set_BaseManager", Wszystkie).Invoke(form,
+                new[] { bm });
+            object worker = tf.GetField("worker", Wszystkie).GetValue(form);
+            var args = new DoWorkEventArgs(null);
+            tf.GetMethod("worker_DoWork", Wszystkie).Invoke(form,
+                new[] { worker, args });
+            object wynik = args.Result;
+            if (wynik == null)
+            {
+                Console.WriteLine("BLAD\t-\tobliczenia nie zwróciły wyniku");
+                return 1;
+            }
+            var rt = wynik.GetType();
+            string status = Convert.ToString(rt.GetProperty("Status",
+                Wszystkie).GetValue(wynik, null));
+            var bledy = rt.GetProperty("Errors", Wszystkie)
+                .GetValue(wynik, null) as IDictionary;
+            int ile = bledy == null ? 0 : bledy.Count;
+            if (ile > 0)
+            {
+                string opis = Convert.ToString(tf.GetMethod(
+                    "getErrorDescription", Wszystkie).Invoke(form,
+                    new object[] { bledy }));
+                foreach (string l in opis.Split(new[] { '\r', '\n' },
+                         StringSplitOptions.RemoveEmptyEntries))
+                    Console.WriteLine("UWAGA\t-\t" + l.Replace("\t", " "));
+            }
+            Console.WriteLine("WYNIK\t" + status + "\t" + ile);
+            Console.Out.Flush();
+            return status == "Success" ? 0 : 2;
+        }
+        finally
+        {
+            ((IDisposable)form).Dispose();
+            var zam = bm.GetType().GetMethod("Close", Wszystkie, null,
+                Type.EmptyTypes, null) ?? bm.GetType().GetMethod(
+                "Disconnect", Wszystkie, null, Type.EmptyTypes, null);
+            if (zam != null) zam.Invoke(bm, null);
+        }
     }
 
     int Raporty(string baza, string plikZadan)
