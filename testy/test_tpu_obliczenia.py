@@ -26,6 +26,33 @@ class TestKontrole(unittest.TestCase):
         self.assertIn('(35 znaków)', opis)
         self.assertIn('Do poprawy', opis)
 
+    def test_skroc_nazwe(self):
+        self.assertEqual(top.skroc_nazwe(PARK), 'Wiśnicko-Lipnicki PK')
+        self.assertEqual(top.skroc_nazwe(
+            'Obszar Chronionego  Krajobrazu Pogórza Wiśnickiego'),
+            'OChK Pogórza Wiśnickiego')
+        self.assertEqual(top.skroc_nazwe(
+            'Specjalny Obszar Ochrony Siedlisk Pogórze Wiśnickie'),
+            'SOO Pogórze Wiśnickie')
+        self.assertEqual(top.skroc_nazwe('rezerwat przyrody Kamień '
+                                         'Grzyb pod Lipnicą'),
+                         'rez. Kamień Grzyb pod Lipnicą')
+        # krótkiej nie rusza (poza spacjami)
+        self.assertEqual(top.skroc_nazwe(' Park  Krajobrazowy '),
+                         'Park Krajobrazowy')
+
+    def test_blad_nazwy(self):
+        self.assertEqual(top.blad_nazwy(30 * 'a'), '')
+        self.assertIn('31 znaków', top.blad_nazwy(31 * 'a'))
+        self.assertEqual(top.blad_nazwy('  '), 'pusta nazwa')
+
+    def test_opis_zmian_nazw(self):
+        self.assertEqual(
+            top.opis_zmian_nazw([('PARK KRAJ ', 1, PARK + ' ',
+                                  'Wiśnicko-Lipnicki PK')]),
+            [f'nazwa formy PARK KRAJ nr 1: "{PARK}" -> '
+             '"Wiśnicko-Lipnicki PK"'])
+
     def test_podpowiedz_pole_za_male(self):
         rada = top.podpowiedz('OleDbException: The field is too small to '
                               'accept the amount of data you attempted to '

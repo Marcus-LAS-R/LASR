@@ -686,8 +686,10 @@ class LasR:
             "Obliczenia końcowe Taksatora PU (etaty, przyrosty, formy "
             "ochrony, udziały) dla wskazanych baz - bez otwierania "
             "Taksatora. Liczy na kopii, bazę podmienia dopiero po pełnym "
-            "sukcesie; każdy błąd - okno z opisem, co poprawić.")
-        self.m_rozlicz_pow.addAction(self.a_obliczenia_koncowe)
+            "sukcesie; każdy błąd - okno z opisem, co poprawić. "
+            "Testowe - do sprawdzenia przed wejściem do Rozliczenia.")
+        # testowe (dotąd w Rozliczeniu, po Dopisz/sprawdź zabiegi)
+        self.m_testowe.addAction(self.a_obliczenia_koncowe)
         self.a_obliczenia_koncowe.triggered.connect(self.obliczenia_koncowe)
 
         self.m_rozlicz_pow.addSeparator()

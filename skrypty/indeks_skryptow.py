@@ -315,7 +315,12 @@ INDEKS = {
                                'etat etaty przyrost F_GLOBAL F_ETAT policz '
                                'bazę formy ochrony udziały okres '
                                'obowiązywania stan na ewidencji '
-                               'modernizacja F_PARAMETER'),
+                               'modernizacja F_PARAMETER nazwy form '
+                               'ochrony za długie skróć nazwę '
+                               'F_LAND_PROTECT grupy powierzchni '
+                               'kontrola ogólna SULMN słowniki białe znaki '
+                               'spacje małe litery gatunek panujący '
+                               'defekty'),
     'a_tpu_raporty': _w('zestawienia raportów TPU Taksator PU raporty xlsx '
                         'zestawienie raportów opis taksacyjny obręby '
                         'wykaz działek właścicieli TPM generuj'),

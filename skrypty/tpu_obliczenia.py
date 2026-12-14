@@ -11,8 +11,15 @@ zostaje policzona w połowie i wygląda na policzoną):
   obowiązywania (rok od/do) i "Stan na ewidencji" (jedna data dla
   EWID_STATE i LAST_UPDATE, kalendarz); zmienione ustawienia są wpisywane
   do bazy przed obliczeniami (na kopii - podmiana razem z wynikiem);
+- opcje "Kontrola ogólna przed obliczeniami" (domyślnie włączona) i
+  "Kontroluj wg SULMN" (domyślnie wyłączona) - tpu_kontrola.py: defekty
+  do edycji przed obliczeniami, wynik w raporcie;
 - kontrola przed obliczeniami: baza otwarta gdzie indziej (.ldb, Edytor
-  opisu), nazwy form ochrony dłuższe niż 30 znaków;
+  opisu), nazwy form ochrony dłuższe niż 30 znaków - przed startem okno
+  "Za długie nazwy form ochrony" z tabelą do poprawy (licznik znaków na
+  żywo, "Podpowiedz skróty"); "Zapisz nazwy i licz" - kopia do
+  Kopie_manipulacyjne (nazwy_form_ochrony) i zapis do F_LAND_PROTECT,
+  "Pomiń tę bazę" - baza bez zmian, błąd w raporcie;
 - obliczenia na tymczasowej kopii (bez hasła), kontrola kompletności
   wyniku (F_GLOBAL, F_ETAT, F_TEMP_SUBAREA, udziały);
 - dopiero po pełnym sukcesie: kopia w Kopie_manipulacyjne i podmiana bazy
@@ -32,10 +39,13 @@ import time
 import traceback
 
 from PyQt5.QtCore import QDate, Qt
+from PyQt5.QtGui import QBrush, QColor
 from PyQt5.QtWidgets import (
-    QApplication, QDateEdit, QDialog, QFileDialog, QFormLayout, QGroupBox,
-    QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QProgressDialog,
-    QPushButton, QSpinBox, QVBoxLayout,
+    QAbstractItemView, QApplication, QCheckBox, QDateEdit, QDialog,
+    QFileDialog,
+    QFormLayout, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QListWidget,
+    QListWidgetItem, QProgressDialog, QPushButton, QSpinBox, QTableWidget,
+    QTableWidgetItem, QVBoxLayout,
 )
 from qgis.core import Qgis, QgsMessageLog, QgsSettings
 
@@ -49,6 +59,8 @@ from .znacznik_czasu import znacznik
 
 _TYTUL = 'Wykonaj obliczenia końcowe'
 _KLUCZ_BAZY = 'lasr/tpu_obliczenia/baza'
+_KLUCZ_OGOLNA = 'lasr/tpu_obliczenia/kontrola_ogolna'
+_KLUCZ_SULMN = 'lasr/tpu_obliczenia/kontrola_sulmn'
 _LIMIT_S = 3600  # jedna baza (Nowy Wiśnicz OW, 1200 wydz. - ok. 45 s)
 
 
@@ -163,6 +175,33 @@ class ObliczeniaDialog(QDialog):
         form.addRow(self.lbl_info)
         uk.addWidget(self.gb)
 
+        gk = QGroupBox('Kontrole przed obliczeniami')
+        lk = QVBoxLayout(gk)
+        ust = QgsSettings()
+        self.ch_ogolna = QCheckBox('Kontrola ogólna przed obliczeniami')
+        self.ch_ogolna.setToolTip(
+            'To, co psuje obliczenia Taksatora albo ich wynik: gatunek '
+            'panujący z kodem > 5 znaków (wywrotka "field is too small"), '
+            'kody, których Taksator nie dopasuje do słownika (literówki, '
+            'spacje na początku, podwójne spacje, tabulatory, twarde '
+            'spacje) - liczy wtedy źle bez komunikatu.')
+        self.ch_ogolna.setChecked(
+            ust.value(_KLUCZ_OGOLNA, True, type=bool))
+        self.ch_sulmn = QCheckBox('Kontroluj wg SULMN')
+        self.ch_sulmn.setToolTip(
+            'Ścisła zgodność ze standardem (Taksatorowi nie przeszkadza): '
+            'wielkość liter w kodach, spacje na końcu, rodzaje powierzchni '
+            'i flagi spoza listy dopuszczonych, białe znaki w nazwach form '
+            'ochrony i obrębów.')
+        self.ch_sulmn.setChecked(ust.value(_KLUCZ_SULMN, False, type=bool))
+        lk.addWidget(self.ch_ogolna)
+        lk.addWidget(self.ch_sulmn)
+        lk.addWidget(QLabel(
+            'Po kontroli pytanie, czy wyświetlić defekty do edycji '
+            '(Zapisz / Pomiń / Pomiń wszystko). Nazwy form ochrony > 30 '
+            'znaków - zawsze osobne okno.', wordWrap=True))
+        uk.addWidget(gk)
+
         bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
         bb.button(QDialogButtonBox.Ok).setText('Zapisz i policz')
         bb.accepted.connect(self._akceptuj)
@@ -252,7 +291,14 @@ class ObliczeniaDialog(QDialog):
                 QMessageBox.warning(self, _TYTUL,
                                     f'{os.path.basename(baza)}:\n{blad}')
                 return
+        ust = QgsSettings()
+        ust.setValue(_KLUCZ_OGOLNA, self.ch_ogolna.isChecked())
+        ust.setValue(_KLUCZ_SULMN, self.ch_sulmn.isChecked())
         self.accept()
+
+    def kontrole(self):
+        """(ogólna, SULMN) - włączone kontrole przed obliczeniami."""
+        return self.ch_ogolna.isChecked(), self.ch_sulmn.isChecked()
 
     def zadania(self):
         """[(baza, ustawienia do zapisu albo None)] w kolejności listy."""
@@ -292,22 +338,205 @@ def sprawdz_blokade(baza):
                            'i policz ponownie.')
 
 
-def kontrola_nazw(baza):
-    """Nazwy form ochrony > 30 znaków -> BladBazy (Taksator przerwałby
-    obliczenia w połowie)."""
+def dlugie_nazwy(baza):
+    """[(PROTEC_AREA_CD, INT_NUM, LAND_PROTECT_NAME)] z nazwą > 30 znaków;
+    błąd odczytu -> BladBazy."""
     b = Baza(baza, pomin_blokade=True)
     try:
         if not b.polacz():
             raise BladBazy('nie udało się połączyć z bazą')
-        wiersze = b.pobierz('select PROTEC_AREA_CD, INT_NUM, '
-                            'LAND_PROTECT_NAME from F_LAND_PROTECT')
+        wiersze = b.pobierz(top.SQL_FORMY)
     except BladBazy:
         raise
     except Exception as e:
         raise BladBazy(f'nie udało się odczytać bazy: {e}')
     finally:
         b.zamknij()
-    dlugie = top.za_dlugie_nazwy(wiersze or [])
+    return top.za_dlugie_nazwy([tuple(w) for w in wiersze or []])
+
+
+def zapisz_nazwy(baza, zmiany):
+    """zmiany [(kod, nr, stara, nowa)] -> F_LAND_PROTECT, po kopii do
+    Kopie_manipulacyjne, w jednej transakcji. Błąd -> BladBazy (baza bez
+    zmian)."""
+    if not zrob_kopie_manipulacyjna(baza, [], 'nazwy_form_ochrony'):
+        raise BladBazy('nie udało się zrobić kopii bazy przed zmianą nazw',
+                       'Sprawdź miejsce na dysku i prawa zapisu w folderze '
+                       'bazy - nazwy nie zostały zmienione.')
+    b = Baza(baza, pomin_blokade=True)
+    try:
+        if not b.polacz():
+            raise BladBazy('nie udało się połączyć z bazą')
+        try:
+            for kod, nr, _stara, nowa in zmiany:
+                b.cur.execute(top.SQL_ZAPIS_NAZWY, (nowa, kod, nr))
+            b.con.commit()
+        except Exception as e:
+            b.con.rollback()
+            raise BladBazy(f'nie udało się zapisać nazw form ochrony: {e}',
+                           'Nazwy nie zostały zmienione - popraw je w '
+                           'Taksatorze PU (grupy powierzchni) i policz '
+                           'ponownie.')
+    finally:
+        b.zamknij()
+
+
+class NazwyFormDialog(QDialog):
+    """Za długie nazwy form ochrony jednej bazy - tabela do poprawy:
+    licznik znaków na żywo (czerwony > 30), "Podpowiedz skróty", zmiana
+    nazwy podpowiadana w wierszach z tą samą starą nazwą."""
+    _NAZWA, _ZNAKOW = 2, 3
+
+    def __init__(self, parent, baza, dlugie):
+        super().__init__(parent)
+        self.dlugie = dlugie
+        self.setWindowTitle('Za długie nazwy form ochrony - '
+                            + os.path.basename(baza))
+        self.setMinimumSize(720, 300)
+        uk = QVBoxLayout(self)
+        uk.addWidget(QLabel(
+            f'Baza: {baza}\n\nNazwy form ochrony przyrody (grupy '
+            f'powierzchni) dłuższe niż {top.MAX_NAZWA_FORMY} znaków - '
+            'Taksator przerwałby obliczenia. Skróć nazwy (kolumna Nazwa) '
+            'albo pomiń tę bazę.', wordWrap=True))
+        t = self.t = QTableWidget(len(dlugie), 4)
+        t.setHorizontalHeaderLabels(['Forma', 'Nr', 'Nazwa', 'Znaków'])
+        t.verticalHeader().hide()
+        t.setSelectionMode(QAbstractItemView.SingleSelection)
+        t.setEditTriggers(QAbstractItemView.AllEditTriggers)
+        h = t.horizontalHeader()
+        h.setSectionResizeMode(QHeaderView.ResizeToContents)
+        h.setSectionResizeMode(self._NAZWA, QHeaderView.Stretch)
+        t.blockSignals(True)
+        for r, (kod, nr, nazwa) in enumerate(dlugie):
+            for c, w in enumerate((str(kod).strip(), str(nr))):
+                it = QTableWidgetItem(w)
+                it.setFlags(it.flags() & ~Qt.ItemIsEditable)
+                t.setItem(r, c, it)
+            stara = str(nazwa).strip()
+            it = QTableWidgetItem(stara)
+            it.setToolTip(f'W bazie: {stara}')
+            t.setItem(r, self._NAZWA, it)
+            it = QTableWidgetItem('')
+            it.setFlags(it.flags() & ~Qt.ItemIsEditable)
+            it.setTextAlignment(Qt.AlignCenter)
+            t.setItem(r, self._ZNAKOW, it)
+        t.blockSignals(False)
+        t.itemChanged.connect(self._zmiana)
+        uk.addWidget(t)
+        self.lbl = QLabel(wordWrap=True)
+        uk.addWidget(self.lbl)
+
+        rz = QHBoxLayout()
+        b_skr = QPushButton('Podpowiedz skróty')
+        b_skr.setToolTip('Park Krajobrazowy -> PK, Obszar Chronionego '
+                         'Krajobrazu -> OChK, rezerwat przyrody -> rez. itd. '
+                         '(potem można poprawić ręcznie)')
+        b_skr.clicked.connect(self._skroty)
+        rz.addWidget(b_skr)
+        rz.addStretch(1)
+        self.b_ok = QPushButton('Zapisz nazwy i licz')
+        self.b_ok.setDefault(True)
+        self.b_ok.clicked.connect(self.accept)
+        b_pomin = QPushButton('Pomiń tę bazę')
+        b_pomin.setToolTip('Baza bez zmian - nie zostanie policzona, błąd '
+                           'trafi do raportu')
+        b_pomin.clicked.connect(self.reject)
+        rz.addWidget(self.b_ok)
+        rz.addWidget(b_pomin)
+        uk.addLayout(rz)
+        self._odswiez()
+
+    def _nazwa(self, r):
+        return (self.t.item(r, self._NAZWA).text() or '').strip()
+
+    def _zmiana(self, it):
+        if it.column() != self._NAZWA:
+            return
+        r, nowa = it.row(), self._nazwa(it.row())
+        stara = str(self.dlugie[r][2]).strip()
+        self.t.blockSignals(True)
+        # ta sama stara nazwa w innych grupach - podpowiedź tej samej
+        # (tylko tam, gdzie jeszcze nie zmieniono)
+        for i, (_k, _n, naz) in enumerate(self.dlugie):
+            if i != r and str(naz).strip() == stara and \
+                    self._nazwa(i) == stara:
+                self.t.item(i, self._NAZWA).setText(nowa)
+        self.t.blockSignals(False)
+        self._odswiez()
+
+    def _skroty(self):
+        self.t.blockSignals(True)
+        for r in range(self.t.rowCount()):
+            self.t.item(r, self._NAZWA).setText(
+                top.skroc_nazwe(self._nazwa(r)))
+        self.t.blockSignals(False)
+        self._odswiez()
+
+    def _odswiez(self):
+        zle = 0
+        for r in range(self.t.rowCount()):
+            nowa = self._nazwa(r)
+            blad = top.blad_nazwy(nowa)
+            it = self.t.item(r, self._ZNAKOW)
+            it.setText(str(len(nowa)))
+            kolor = QColor(255, 196, 196) if blad else QColor(200, 240, 200)
+            for c in (self._NAZWA, self._ZNAKOW):
+                self.t.item(r, c).setBackground(QBrush(kolor))
+            it.setToolTip(blad or 'OK')
+            zle += bool(blad)
+        self.b_ok.setEnabled(not zle)
+        self.lbl.setText(
+            f'Do poprawy: {zle} z {self.t.rowCount()} '
+            f'(maks. {top.MAX_NAZWA_FORMY} znaków, nazwa niepusta).'
+            if zle else 'Wszystkie nazwy mieszczą się - "Zapisz nazwy '
+            'i licz" zapisze je do bazy (wcześniej kopia w '
+            'Kopie_manipulacyjne).')
+        self.lbl.setStyleSheet('color: #b00000;' if zle else
+                               'color: #107010;')
+
+    def zmiany(self):
+        """[(kod, nr, stara, nowa)] - tylko zmienione."""
+        return [(kod, nr, nazwa, self._nazwa(r))
+                for r, (kod, nr, nazwa) in enumerate(self.dlugie)
+                if self._nazwa(r) != str(nazwa).strip()]
+
+
+def popraw_nazwy(okno, bazy):
+    """Przed obliczeniami: dla baz z za długimi nazwami form ochrony okno
+    do poprawy. Zwraca {baza: [linie zmian do raportu]}. Błędy odczytu i
+    bazy otwarte gdzie indziej - pomijane tu (zgłosi je policz_baze)."""
+    zmienione = {}
+    for baza in bazy:
+        try:
+            sprawdz_blokade(baza)
+            dlugie = dlugie_nazwy(baza)
+        except BladBazy:
+            continue
+        if not dlugie:
+            continue
+        dlg = NazwyFormDialog(okno, baza, dlugie)
+        if dlg.exec_() != QDialog.Accepted:
+            _log(f'{baza}: pominięto poprawę za długich nazw form ochrony',
+                 Qgis.Warning)
+            continue
+        zmiany = dlg.zmiany()
+        try:
+            zapisz_nazwy(baza, zmiany)
+        except BladBazy as e:
+            QMessageBox.critical(
+                okno, _TYTUL, f'{os.path.basename(baza)}: {e}\n\nDo '
+                f'poprawy: {e.rada}')
+            continue
+        zmienione[baza] = top.opis_zmian_nazw(zmiany)
+        _log(f'{baza}: ' + '; '.join(zmienione[baza]))
+    return zmienione
+
+
+def kontrola_nazw(baza):
+    """Nazwy form ochrony > 30 znaków -> BladBazy (Taksator przerwałby
+    obliczenia w połowie)."""
+    dlugie = dlugie_nazwy(baza)
     if dlugie:
         raise BladBazy('za długie nazwy form ochrony przyrody',
                        top.opis_dlugich_nazw(dlugie))
@@ -553,6 +782,13 @@ def uruchom(iface):  # noqa
     bazy = [b for b, _ in zadania]
     QgsSettings().setValue(_KLUCZ_BAZY, bazy[0])
 
+    zmiany_nazw = popraw_nazwy(okno, bazy)
+    ogolna, sulmn = dlg.kontrole()
+    kontrola = {}
+    if ogolna or sulmn:
+        from . import tpu_kontrola
+        kontrola = tpu_kontrola.popraw_defekty(okno, bazy, ogolna, sulmn)
+
     taksator = tp.katalog_taksatora()
     if not taksator:
         QMessageBox.critical(
@@ -596,6 +832,11 @@ def uruchom(iface):  # noqa
                     raise Przerwano()
             wyniki.append(policz_baze(baza, exe, taksator, pd, etap,
                                       przerwij, ustawienia))
+            wyniki[-1]['kontrola'] = kontrola.get(baza, [])
+            if baza in zmiany_nazw:
+                wyniki[-1]['info'] = '; '.join(
+                    x for x in [wyniki[-1].get('info')] +
+                    zmiany_nazw[baza] if x)
     except Przerwano:
         pass
     pd.close()

@@ -86,6 +86,58 @@ def opis_dlugich_nazw(dlugie):
             'Krajobrazowy" -> "PK", i policz ponownie.')
 
 
+# skróty nazw form ochrony (podpowiedź w oknie "Za długie nazwy form
+# ochrony"); kolejność ważna - dłuższe frazy przed krótszymi
+SKROTY = (
+    (r'obszar\s+chronionego\s+krajobrazu', 'OChK'),
+    (r'zesp[oó][lł]\s+przyrodniczo[\s-]*krajobrazowy', 'ZPK'),
+    (r'le[sś]ny\s+kompleks\s+promocyjny', 'LKP'),
+    (r'specjalny\s+obszar\s+ochrony(\s+siedlisk)?', 'SOO'),
+    (r'obszar\s+specjalnej\s+ochrony(\s+ptak[oó]w)?', 'OSO'),
+    (r'park\s+krajobrazowy', 'PK'),
+    (r'park\s+narodowy', 'PN'),
+    (r'rezerwat\s+przyrody', 'rez.'),
+    (r'rezerwat', 'rez.'),
+    (r'u[zż]ytek\s+ekologiczny', 'UE'),
+    (r'pomnik\s+przyrody', 'PP'),
+    (r'stanowisko\s+dokumentacyjne', 'SD'),
+    (r'obszar\s+natura\s*2000', 'N2000'),
+)
+
+SQL_FORMY = ('select PROTEC_AREA_CD, INT_NUM, LAND_PROTECT_NAME '
+             'from F_LAND_PROTECT')
+SQL_ZAPIS_NAZWY = ('update F_LAND_PROTECT set LAND_PROTECT_NAME = ? '
+                   'where PROTEC_AREA_CD = ? and INT_NUM = ?')
+
+
+def skroc_nazwe(nazwa):
+    """Nazwa formy ochrony ze skrótami z SKROTY (tylko gdy dłuższa niż
+    MAX_NAZWA_FORMY; spacje zbite). Może nadal być za długa - wtedy
+    poprawia użytkownik."""
+    n = re.sub(r'\s+', ' ', str(nazwa or '')).strip()
+    if len(n) <= MAX_NAZWA_FORMY:
+        return n
+    for wzor, skrot in SKROTY:
+        n = re.sub(wzor, skrot, n, flags=re.IGNORECASE)
+    return re.sub(r'\s+', ' ', n).strip()
+
+
+def blad_nazwy(nazwa):
+    """Opis błędu nowej nazwy formy ('' - dobra)."""
+    n = (nazwa or '').strip()
+    if not n:
+        return 'pusta nazwa'
+    if len(n) > MAX_NAZWA_FORMY:
+        return f'{len(n)} znaków (maks. {MAX_NAZWA_FORMY})'
+    return ''
+
+
+def opis_zmian_nazw(zmiany):
+    """[(kod, nr, stara, nowa)] -> linie do raportu obliczeń."""
+    return [f'nazwa formy {str(kod).strip()} nr {nr}: "{str(stara).strip()}"'
+            f' -> "{nowa}"' for kod, nr, stara, nowa in zmiany]
+
+
 def braki_wyniku(liczby, wydzielen):
     """liczby: {tabela: liczba wierszy} po obliczeniach; wydzielen - liczba
     wydzieleń w F_SUBAREA. Zwraca opisy pustych tabel wynikowych (obliczenia
@@ -125,6 +177,8 @@ def tekst_raportu(wyniki, taksator, czas):
             linie.append('  Błąd: ' + w['blad'])
             linie.append('  Do poprawy: ' + w['rada'])
             linie.append('  Baza NIE została zmieniona (obliczenia na kopii).')
+        for k in w.get('kontrola') or []:
+            linie.append('  Kontrola: ' + k)
         for u in w.get('uwagi') or []:
             linie.append('  Uwaga Taksatora: ' + u)
         linie.append('')
