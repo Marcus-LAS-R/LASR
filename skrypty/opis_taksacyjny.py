@@ -42,7 +42,10 @@ Panel otwarty = baza podłączona:
   dołącza wydzielenie do tego Lz (wymaga rodzaju pow. LZ-Ł; pytanie z
   ostrzeżeniem, kopia sesji): powierzchnia i użytki na Lz, poligony z
   adresem wydzielenia dostają adres Lz, opis wydzielenia usuwany (migawka
-  w dzienniku); Lz tego oddziału w innej grupie - tylko ostrzeżenie,
+  w dzienniku); przed dołączeniem kontrola, czy wszystkie poligony Lz
+  (obecne i dołączane) leżą w jednym oddziale warstwy ODDZ - inaczej
+  alert i brak zapisu; Lz tego oddziału w innej grupie - tylko
+  ostrzeżenie,
 - "Dodaj nowe wydzielenie" (panel): karta nowego wydzielenia dla
   zaznaczonego poligonu - gmina/obręb/oddział z położenia na warstwie ODDZ
   (>= 99% pow.), grupa z dotychczasowego adresu poligonu albo 10, następna
@@ -3466,6 +3469,8 @@ class OknoOpisu(QWidget):
             poligon = self._poligon_nowego()
             if poligon is None:
                 return self._blad('Nie ma już poligonu nowego wydzielenia')
+            if not self._lz_w_jednym_oddziale(cel_adr, [poligon]):
+                return False
             if QMessageBox.question(
                     self, 'Dołącz do Lz',
                     f'W oddziale jest już {cel_adr} ({_fmt(pow_celu, 4)} '
@@ -3490,6 +3495,8 @@ class OknoOpisu(QWidget):
             QgsFeatureRequest(QgsExpression(
                 '"ADR_LES" = ' + QgsExpression.quotedValue(stary_adr)))
             .setFlags(QgsFeatureRequest.NoGeometry))]
+        if not self._lz_w_jednym_oddziale(cel_adr, poligony):
+            return False
         if QMessageBox.warning(
                 self, 'Dołącz do Lz',
                 f'W oddziale jest już {cel_adr} ({_fmt(pow_celu, 4)} ha).'
@@ -3561,6 +3568,49 @@ class OknoOpisu(QWidget):
         else:
             self.iface.messageBar().pushSuccess('Opis taksacyjny', tekst)
         return True
+
+    def _lz_w_jednym_oddziale(self, cel_adr, dolaczane):
+        """Kontrola przed dołączeniem do Lz: wszystkie poligony Lz (już z
+        adresem cel_adr i dołączane - fid-y) muszą leżeć w jednym obiekcie
+        warstwy ODDZ (>= PROG_W_ODDZ powierzchni, jak przy nowym
+        wydzieleniu). Inaczej alert i brak zapisu. True - można dołączać."""
+        fidy = [x.id() for x in self.lyr.getFeatures(
+            QgsFeatureRequest(QgsExpression(
+                '"ADR_LES" = ' + QgsExpression.quotedValue(cel_adr)))
+            .setFlags(QgsFeatureRequest.NoGeometry))]
+        fidy += [f for f in dolaczane if f not in fidy]
+        if not fidy:
+            return True  # nic na warstwie - nie ma czego sprawdzać
+        oddzialy, bledy = {}, []
+        for fid in fidy:
+            f = self.lyr.getFeature(fid)
+            adr = _txt(f['ADR_LES']) or f'fid {fid}'
+            kto = f'{adr} (fid {fid})' if fid in dolaczane else \
+                f'{cel_adr} (fid {fid})'
+            fo, blad = self._oddzial_poligonu(f)
+            if fo is None:
+                if 'brak warstwy ODDZ' in blad or 'nie ma pól' in blad:
+                    bledy = [blad]
+                    break
+                bledy.append(f'{kto}: {blad}')
+                continue
+            oddzialy.setdefault(
+                fo.id(), (f'{_txt(fo["COMMUNITY"])}/{_txt(fo["ODDZ"])}',
+                          []))[1].append(kto)
+        if not bledy and len(oddzialy) <= 1:
+            return True
+        tekst = '\n'.join(f'- {b}' for b in bledy)
+        if len(oddzialy) > 1:
+            tekst += ('\n' if tekst else '') + '\n'.join(
+                f'- oddział {nr}: ' + ', '.join(kto)
+                for nr, kto in oddzialy.values())
+        QMessageBox.warning(
+            self, 'Nie zapisano - Lz poza jednym oddziałem',
+            f'Dołączyć do {cel_adr} można tylko poligony leżące w tym '
+            'samym oddziale warstwy ODDZ co wszystkie poligony Lz '
+            f'(co najmniej {PROG_W_ODDZ:.0%} powierzchni w oddziale).\n\n'
+            f'{tekst}\n\nPopraw geometrię albo adres i zapisz ponownie.')
+        return False
 
     def _po_dolaczeniu(self, cel_aint, cel_adr, stary_adr, dziennik):
         """Karta Lz po dołączeniu: dziennik, odświeżenie panelu i listy."""
