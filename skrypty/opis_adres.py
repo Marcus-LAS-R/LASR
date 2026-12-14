@@ -108,9 +108,78 @@ def docelowy(prefiks, czesci, litery, adresy, adres_bazy=None,
         if auto is None:
             return None, 'brak wolnej litery w oddziale', None
     adr = zloz(prefiks, c['obreb'], c['grp'], c['oddz'], c['wydz'] or auto)
-    if adr != adres_bazy and adr in adresy:
+    if adr != adres_bazy and adr in adresy and \
+            not dolaczenie_lz(adr, adres_bazy, adresy):
         return None, f'adres zajęty w bazie: {adr}', auto
     return adr, '', auto
+
+
+def dolaczenie_lz(adr, adres_bazy, adresy):
+    """True, gdy adres docelowy to istniejące wydzielenie Lz (inne niż
+    własne) - zapis dołącza wtedy wydzielenie do tego Lz zamiast
+    blokować zajęty adres (jedno Lz na oddział i grupę)."""
+    return bool(adr) and adr[18:22].strip() == WYDZ_LZ and \
+        adr != adres_bazy and adresy.get(adr) == 'WYDZIEL'
+
+
+def lz_w_innej_grupie(adr, adresy, pomin=None):
+    """Wydzielenia Lz tego samego oddziału obrębu w innych grupach niż
+    adres docelowy (Lz) - do ostrzeżenia; pomin - własny adres."""
+    if not adr or adr[18:22].strip() != WYDZ_LZ:
+        return []
+    return sorted(a for a, t in adresy.items()
+                  if t == 'WYDZIEL' and a not in (adr, pomin)
+                  and a[:10] == adr[:10]
+                  and a[13:17].strip() == adr[13:17].strip()
+                  and a[18:22].strip() == WYDZ_LZ)
+
+
+# tabele z rekordami dołączanego wydzielenia - kasowane w tej kolejności
+# (najpierw podrzędne; tabele obliczeń TPU odtworzą obliczenia końcowe)
+TABELE_DOLACZANEGO = (
+    'TEMP_ARODES_CUE', 'TEMP_ARODES_SET', 'F_TEMP_SUBAREA',
+    'F_STOREY_SPECIES', 'F_AROD_STOREY', 'F_AROD_CUE', 'F_AROD_GOAL',
+    'F_AROD_STAND_PEC', 'F_SPECIES_SPAREA', 'F_AROD_SPEC_AREA',
+    'F_AROD_CATEGORY', 'F_AROD_DAMAGE', 'F_AROD_PHENOMENA',
+    'F_AROD_SOIL_SPEC', 'F_AROD_LAND_USE', 'F_SUBAREA', 'F_ERROR_HEAD',
+    'F_SET', 'F_ARODES',
+)
+
+
+def _suma(a, b):
+    """Suma dwóch wartości z bazy (None - brak; oba None -> None)."""
+    if a is None and b is None:
+        return None
+    return round((a or 0) + (b or 0), 4)
+
+
+def plan_dolaczenia_lz(zrodlo, cel, pow_zrodla, pow_celu, uzytki_zrodla,
+                       uzytki_celu, tabele=TABELE_DOLACZANEGO):
+    """Operacje [(sql, parametry)] dołączenia wydzielenia zrodlo
+    (ARODES_INT_NUM) do wydzielenia Lz cel: powierzchnia celu += źródła,
+    użytki (F_AROD_LAND_USE) źródła przechodzą na cel (ten sam
+    PARCEL_INT_NUM i SHAPE_NR - powierzchnie i miąższość sumowane),
+    potem rekordy źródła kasowane ze wszystkich tabel (tabele - te, które
+    baza ma). uzytki_* - [(PARCEL_INT_NUM, SHAPE_NR, AROD_LAND_USE_AREA,
+    LARGE_TIMBER_VALUE)]."""
+    ops = [('update F_SUBAREA set SUB_AREA = ? where ARODES_INT_NUM = ?',
+            (_suma(pow_celu, pow_zrodla), cel))]
+    w_celu = {(u[0], u[1]): u for u in uzytki_celu}
+    for parc, ksztalt, pow_u, masa in uzytki_zrodla:
+        c = w_celu.get((parc, ksztalt))
+        if c is None:
+            ops.append(('update F_AROD_LAND_USE set ARODES_INT_NUM = ? '
+                        'where ARODES_INT_NUM = ? and PARCEL_INT_NUM = ? '
+                        'and SHAPE_NR = ?', (cel, zrodlo, parc, ksztalt)))
+        else:
+            ops.append(('update F_AROD_LAND_USE set AROD_LAND_USE_AREA = ?, '
+                        'LARGE_TIMBER_VALUE = ? where ARODES_INT_NUM = ? '
+                        'and PARCEL_INT_NUM = ? and SHAPE_NR = ?',
+                        (_suma(c[2], pow_u), _suma(c[3], masa), cel, parc,
+                         ksztalt)))
+    ops += [(f'delete from {t} where ARODES_INT_NUM = ?', (zrodlo,))
+            for t in TABELE_DOLACZANEGO if t in tabele]
+    return ops
 
 
 def brakujace_poziomy(adr, adresy, dopisz):

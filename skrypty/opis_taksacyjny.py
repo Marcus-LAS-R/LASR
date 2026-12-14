@@ -37,7 +37,12 @@ Panel otwarty = baza podłączona:
 - pasek adresu karty (opis_adres.py): edytowalne obręb / grupa / oddział /
   wydzielenie -> adres leśny na żywo (do skopiowania); zmiana =
   przeadresowanie w F_ARODES przy "Zapisz" (w tej samej transakcji,
-  brakujący ODDZ dopisywany, pusty stary ODDZ/L-CTWO usuwany),
+  brakujący ODDZ dopisywany, pusty stary ODDZ/L-CTWO usuwany); adres
+  istniejącego Lz oddziału (pole adresu na pomarańczowo) - "Zapisz"
+  dołącza wydzielenie do tego Lz (wymaga rodzaju pow. LZ-Ł; pytanie z
+  ostrzeżeniem, kopia sesji): powierzchnia i użytki na Lz, poligony z
+  adresem wydzielenia dostają adres Lz, opis wydzielenia usuwany (migawka
+  w dzienniku); Lz tego oddziału w innej grupie - tylko ostrzeżenie,
 - "Dodaj nowe wydzielenie" (panel): karta nowego wydzielenia dla
   zaznaczonego poligonu - gmina/obręb/oddział z położenia na warstwie ODDZ
   (>= 99% pow.), grupa z dotychczasowego adresu poligonu albo 10, następna
@@ -2884,6 +2889,14 @@ class OknoOpisu(QWidget):
             self.ed_adres.setStyleSheet(
                 'QLineEdit { background: #ffc4c4; color: #141414; }')
             self.ed_adres.setToolTip(f'BŁĄD adresu: {blad}')
+        elif edycja and oa.dolaczenie_lz(adr, self.adres_bazy,
+                                        self._adresy()):
+            self.ed_adres.setStyleSheet(
+                'QLineEdit { background: #ffe0a8; color: #141414; }')
+            self.ed_adres.setToolTip(
+                f'{adr} już jest - "Zapisz" dołączy to wydzielenie do Lz '
+                f'(wymaga rodzaju powierzchni {RODZAJ_LZ}; opis tego '
+                'wydzielenia zostanie usunięty)')
         else:
             zmieniony = edycja and adr != self.adres_bazy
             self.ed_adres.setStyleSheet(
@@ -3195,6 +3208,12 @@ class OknoOpisu(QWidget):
                                 f'Popraw adres leśny i zapisz ponownie:\n\n'
                                 f'{blad_adr}')
             return False
+        if nowy_adr != self.adres_bazy and \
+                not self._lz_w_innej_grupie(nowy_adr):
+            return False
+        if oa.dolaczenie_lz(nowy_adr, self.adres_bazy,
+                            self._adresy(odswiez=True)):
+            return self._dolacz_do_lz(nowy_adr)
         bledy = self._lista_bledow()
         if bledy and not self._zapisac_mimo_bledow(bledy):
             return False
@@ -3393,6 +3412,171 @@ class OknoOpisu(QWidget):
         self.iface.messageBar().pushSuccess(
             'Opis taksacyjny', f'Zapisano zmiany: {self.adres_bazy}')
         return True
+
+    def _lz_w_innej_grupie(self, nowy_adr):
+        """Ostrzeżenie (bez blokady), gdy w oddziale jest już Lz w innej
+        grupie. False - użytkownik zrezygnował z zapisu."""
+        inne = oa.lz_w_innej_grupie(nowy_adr, self._adresy(odswiez=True),
+                                    self.adres_bazy)
+        if not inne:
+            return True
+        return QMessageBox.warning(
+            self, 'Lz w innej grupie',
+            f'W oddziale jest już Lz w innej grupie:\n' + '\n'.join(inne) +
+            f'\n\nPo zapisie {nowy_adr} w oddziale będzie więcej niż jedno '
+            'Lz (różne grupy). Zapisać?', QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.Yes) == QMessageBox.Yes
+
+    def _tabele_bazy(self, tabele):
+        """Te z tabel, które baza ma (bazy starszych wersji nie mają
+        wszystkich tabel obliczeń)."""
+        wyn = []
+        for t in tabele:
+            try:
+                self.baza.cur.execute(f'select * from {t} where 1 = 0')
+                wyn.append(t)
+            except Exception:
+                pass
+        return wyn
+
+    def _dolacz_do_lz(self, cel_adr):
+        """Wydzielenie (albo nowy poligon) dołączane do istniejącego Lz
+        oddziału: rodzaj pow. musi być LZ-Ł; poligon(y) dostają adres Lz,
+        powierzchnia i użytki przechodzą na Lz, opis wydzielenia jest
+        usuwany z bazy (migawka w dzienniku, kopia sesji przed zapisem)."""
+        if self.dane.get('AREA_TYPE_CD') != RODZAJ_LZ:
+            QMessageBox.warning(
+                self, 'Nie zapisano - Lz już jest',
+                f'W oddziale jest już wydzielenie {cel_adr}.\n\n'
+                f'Dołączyć do niego można tylko powierzchnię z rodzajem '
+                f'{RODZAJ_LZ} - ustaw rodzaj powierzchni i zapisz ponownie '
+                '(albo zmień adres).')
+            return False
+        cel = self._wiersze(
+            'select a.ARODES_INT_NUM, s.SUB_AREA from F_ARODES a left join '
+            'F_SUBAREA s on s.ARODES_INT_NUM = a.ARODES_INT_NUM '
+            'where a.ADRESS_FOREST = ?', (cel_adr,))
+        if not cel:
+            return self._blad(f'Nie znaleziono {cel_adr} w bazie')
+        cel_aint, pow_celu = cel[0]['ARODES_INT_NUM'], _float(
+            cel[0]['SUB_AREA'])
+        stary_adr, aint = self.adres_bazy, self.aint
+
+        if aint is None:  # nowy poligon - tylko adres Lz do poligonu
+            poligon = self._poligon_nowego()
+            if poligon is None:
+                return self._blad('Nie ma już poligonu nowego wydzielenia')
+            if QMessageBox.question(
+                    self, 'Dołącz do Lz',
+                    f'W oddziale jest już {cel_adr} ({_fmt(pow_celu, 4)} '
+                    f'ha).\n\nNie dodawać nowego wydzielenia, tylko wpisać '
+                    f'poligonowi adres {cel_adr}? Opis z karty przepadnie.',
+                    QMessageBox.Yes | QMessageBox.No,
+                    QMessageBox.No) != QMessageBox.Yes:
+                return False
+            blad = self._wpisz_do_poligonu(poligon, cel_adr)
+            if blad:
+                return self._blad(f'Adres nie trafił do poligonu: {blad}')
+            self._po_dolaczeniu(cel_aint, cel_adr, None, [])
+            self.iface.messageBar().pushSuccess(
+                'Opis taksacyjny', f'Poligon dołączony do {cel_adr} (adres '
+                'w buforze edycji warstwy - zapisz ją, gdy zechcesz).')
+            return True
+
+        sub = self._wiersze(
+            'select SUB_AREA from F_SUBAREA where ARODES_INT_NUM = ?', (aint,))
+        pow_zrodla = _float(sub[0]['SUB_AREA']) if sub else None
+        poligony = [x.id() for x in self.lyr.getFeatures(
+            QgsFeatureRequest(QgsExpression(
+                '"ADR_LES" = ' + QgsExpression.quotedValue(stary_adr)))
+            .setFlags(QgsFeatureRequest.NoGeometry))]
+        if QMessageBox.warning(
+                self, 'Dołącz do Lz',
+                f'W oddziale jest już {cel_adr} ({_fmt(pow_celu, 4)} ha).'
+                f'\n\nDołączyć {stary_adr} ({_fmt(pow_zrodla, 4)} ha) do '
+                f'{cel_adr}?\n\n'
+                f'- powierzchnia i użytki (działki) przejdą na {cel_adr},\n'
+                f'- poligony warstwy {self.lyr.name()} z adresem {stary_adr}: '
+                f'{len(poligony)} - dostaną adres {cel_adr},\n'
+                f'- UWAGA: opis {stary_adr} (warstwy, gatunki, zabiegi, TD, '
+                'cechy, PNSW) zostanie usunięty z bazy.\n\n'
+                'Przed zapisem robiona jest kopia bazy, opis trafia też do '
+                'dziennika zmian.', QMessageBox.Yes | QMessageBox.No,
+                QMessageBox.No) != QMessageBox.Yes:
+            return False
+        if not self.panel.kopia_sesji():
+            return self._blad('Nie udało się zrobić kopii bazy - nie zapisano')
+
+        migawka = self._migawka(aint)
+        cur = self.baza.cur
+        uzytki = 'select PARCEL_INT_NUM, SHAPE_NR, AROD_LAND_USE_AREA, ' \
+            'LARGE_TIMBER_VALUE from F_AROD_LAND_USE where ARODES_INT_NUM = ?'
+        usuniete_poziomy = []
+        try:
+            ops = oa.plan_dolaczenia_lz(
+                aint, cel_aint, pow_zrodla, pow_celu,
+                [tuple(w) for w in cur.execute(uzytki, (aint,)).fetchall()],
+                [tuple(w) for w in cur.execute(uzytki,
+                                               (cel_aint,)).fetchall()],
+                self._tabele_bazy(oa.TABELE_DOLACZANEGO))
+            for sql, parametry in ops:
+                cur.execute(sql, parametry)
+            usuniete_poziomy = oa.puste_poziomy(stary_adr, cur.execute(
+                'select ADRESS_FOREST, ARODES_INT_NUM, ARODES_TYP_CD '
+                'from F_ARODES').fetchall())
+            for numer in usuniete_poziomy:
+                for tabela in ('F_ERROR_HEAD', 'F_SET', 'F_ARODES'):
+                    cur.execute(f'delete from {tabela} where '
+                                'ARODES_INT_NUM = ?', (numer,))
+            self.baza.con.commit()
+        except Exception as e:
+            try:
+                self.baza.con.rollback()
+            except Exception:
+                pass
+            QMessageBox.critical(
+                self, 'Błąd zapisu',
+                f'Dołączenie nie powiodło się, nic nie zostało zmienione:\n'
+                f'{e}')
+            return False
+
+        bledy_pol = [b for b in (self._wpisz_do_poligonu(fid, cel_adr)
+                                 for fid in poligony) if b]
+        self._po_dolaczeniu(
+            cel_aint, cel_adr, stary_adr,
+            [(stary_adr, 'DOLACZENIE_LZ', 'ADRESS_FOREST', stary_adr,
+              cel_adr)] +
+            [(stary_adr, 'USUNIECIE', t, d, '') for t, d in migawka])
+        tekst = (f'Dołączono {stary_adr} do {cel_adr}'
+                 + (f', usunięte puste poziomy: {len(usuniete_poziomy)}'
+                    if usuniete_poziomy else '')
+                 + (f'; poligony z nowym adresem: {len(poligony)} (bufor '
+                    'edycji warstwy - zapisz ją, gdy zechcesz)'
+                    if poligony else '; na warstwie nie było poligonu '
+                    f'z adresem {stary_adr}'))
+        if bledy_pol:
+            self.iface.messageBar().pushWarning(
+                'Opis taksacyjny', tekst + '. Adres nie trafił do '
+                f'poligonów: {"; ".join(bledy_pol)}')
+        else:
+            self.iface.messageBar().pushSuccess('Opis taksacyjny', tekst)
+        return True
+
+    def _po_dolaczeniu(self, cel_aint, cel_adr, stary_adr, dziennik):
+        """Karta Lz po dołączeniu: dziennik, odświeżenie panelu i listy."""
+        self._do_dziennika(dziennik)
+        if stary_adr:
+            self.wydz.pop(stary_adr, None)
+        self._adresy_cache = None
+        self._poligon, self._adr_warstwy = None, set()
+        self.aint, self.adr = cel_aint, cel_adr
+        wynik = self._wczytaj(cel_aint)
+        if wynik:
+            self._wypelnij(*wynik)
+        self._ustaw_tytul()
+        self.panel.przelicz_zgodnosc()
+        self.panel.odswiez_liste()
+        self._status(f'dołączono do {cel_adr} - karta Lz', '#107010')
 
     def _zapisac_mimo_bledow(self, bledy):
         """Błędy twarde (czerwone) nie blokują zapisu - ostrzeżenie z listą
