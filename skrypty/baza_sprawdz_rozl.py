@@ -38,10 +38,10 @@ def sprawdz_rozliczenie_bazy(iface):
 
     iface.messageBar().clearWidgets()
 
-    # obok bazy; starsze raporty rozliczenia (rozliczenie i sprawdzenie) do
-    # Raporty/Archiwum
+    # Raporty obok bazy; starsze raporty rozliczenia (rozliczenie
+    # i sprawdzenie) do Raporty/Archiwum
     sc = os.path.join(
-        os.path.dirname(os.path.abspath(baza.baza)),
+        raporty.katalog_raportow(os.path.dirname(os.path.abspath(baza.baza))),
         'raport_spr_rozliczPow_'+baza.czas+'.txt')
 
     plik = open(sc, 'w')

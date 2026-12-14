@@ -2,6 +2,7 @@ import os
 
 from qgis.core import QgsProject
 from .baza_wrapper import Baza, znajdz_baze_do_wydz
+from . import raporty
 
 # docelowa kolejność warstw w wydzieleniu (STOREY_RANK_ORDER), od góry;
 # zgodna z kontrolami: OT (DRZEW/IP = 1) i SULMN ID82 (na HAL/ZRĘB jako
@@ -279,11 +280,16 @@ class NaprawFStorSpec:
                 wyps += ''.join('    ' + o + '\n' for o in self.uwagi[x])
 
         wyps += '\n\n\n----------[ KONIEC ]----------------'
-        kat = os.path.dirname(self.baza.baza)
-        open(os.path.join(
-            kat,
-            'raport_naprawa_FStoreySpecies_'+str(self.baza.czas)+'.txt'),
-            'w', encoding='utf-8').write(wyps)
+        # Raporty obok bazy; starsze raporty naprawy do Raporty/Archiwum
+        sc = os.path.join(
+            raporty.katalog_raportow(
+                os.path.dirname(os.path.abspath(self.baza.baza))),
+            'raport_naprawa_FStoreySpecies_'+str(self.baza.czas)+'.txt')
+        with open(sc, 'w', encoding='utf-8') as f:
+            f.write(wyps)
+        self.rap_sc = sc
+        raporty.archiwizuj_starsze(sc, 'F_STOREY_SPECIES',
+                                    getattr(self, 'iface', None))
 
     def d_wydz(self, wydz):
         for key, val in self.sl[wydz].items():

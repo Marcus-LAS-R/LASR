@@ -630,12 +630,13 @@ class RozliczPowierzchnieWydz(SprawdzWydzielenia):
 
     def zapisz_raport(self):
         """ Metoda zbiera dane z kolejnych sprawdzeń i zapisuje je do pliku,
-        tekstowego w katalogu z bazą.
+        tekstowego w folderze Raporty obok bazy.
         """
-        # obok bazy; starsze raporty rozliczenia (rozliczenie i sprawdzenie)
-        # do Raporty/Archiwum
+        # Raporty obok bazy; starsze raporty rozliczenia (rozliczenie
+        # i sprawdzenie) do Raporty/Archiwum
         sc = os.path.join(
-            os.path.dirname(os.path.abspath(self.baza.baza)),
+            raporty.katalog_raportow(
+                os.path.dirname(os.path.abspath(self.baza.baza))),
             'raport_rozliczPow_'+self.baza.czas+'.txt')
 
         plik = open(sc, 'w')

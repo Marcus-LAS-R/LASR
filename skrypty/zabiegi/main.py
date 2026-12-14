@@ -236,8 +236,10 @@ class Zabiegi():
         rap = (rap +
                NAGLOWEK_PIERSNICY + (rap_piers or 'Brak uwag\n'))
 
-        rap_sc = os.path.join(
-            self.kat, 'raport_zabiegi_'+self.baza.czas+'.txt')
+        # Raporty obok bazy
+        rap_sc = os.path.join(raporty.katalog_raportow(self.kat),
+                              'raport_zabiegi_'+self.baza.czas+'.txt')
+        self.rap_sc = rap_sc
         plik = open(rap_sc, 'w')
         plik.write(rap)
         plik.close()
@@ -290,17 +292,11 @@ class Zabiegi():
 
         if pok_rap == 1:
             if platform.system()[:3] == 'Win':
-                os.startfile(
-                    os.path.join(self.kat,
-                                 'raport_zabiegi_'+self.baza.czas+'.txt'))
+                os.startfile(self.rap_sc)
             else:
                 try:
                     import subprocess
-                    subprocess.call(
-                        ['kate',
-                         os.path.join(
-                             self.kat,
-                             f'raport_zabiegi_{self.baza.czas}.txt')])
+                    subprocess.call(['kate', self.rap_sc])
                 except Exception:
                     self.iface.messageBar().pushMessage(
                         'Problemy',
