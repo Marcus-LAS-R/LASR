@@ -11,6 +11,7 @@ from . import shp_obszary_ciecia
 from .funkcje import zapisz_shp_utf8
 from .funkcje import aktywna_warstwa_wektorowa
 from .edycja_atrybutow import odswiez_powiazane
+from .przyciski import QMessageBox
 
 
 def stworz_linie(kat):
@@ -253,7 +254,17 @@ def przygotuj_do_terenu(iface):  # noqa
         Qgis.Info
     )
 
-def przygotuj_wydz_do_ciecia(iface):  # noqa
+def wydz_istnieje(ls_sciezka):
+    """Ścieżka WYDZ.shp, który utworzy "Przygotuj wydzielenia do cięcia"
+    z tej warstwy LS (ten sam folder), jeśli już istnieje - albo None."""
+    sc = os.path.join(os.path.dirname(ls_sciezka), 'WYDZ.shp')
+    return sc if os.path.isfile(sc) else None
+
+
+def przygotuj_wydz_do_ciecia(iface, ls=None, pytaj=True):  # noqa
+    """ls - warstwa LS (domyślnie aktywna). pytaj=False - pytanie
+    o nadpisanie istniejącego WYDZ.shp zadał już wywołujący (okno
+    "Przygotuj stare WYDZ do cięcia")."""
     QgsMessageLog.logMessage(
         '------ PYRZGOTUJ LS DO CIECIA --------- ',
         'Las-R',
@@ -291,7 +302,8 @@ def przygotuj_wydz_do_ciecia(iface):  # noqa
         "32": "Z",
         }
 
-    ls = aktywna_warstwa_wektorowa(iface)
+    if ls is None:
+        ls = aktywna_warstwa_wektorowa(iface)
     if ls is None:
         return
     ls_sciezka = ls.dataProvider().dataSourceUri().split("|")[0]
@@ -315,6 +327,13 @@ def przygotuj_wydz_do_ciecia(iface):  # noqa
         return
 
     # ----------------------------
+
+    if pytaj and wydz_istnieje(ls_sciezka) and QMessageBox.question(
+            iface.mainWindow(), 'Przygotuj wydzielenia do cięcia',
+            f'Warstwa WYDZ.shp już jest w folderze:\n{kat}\n\nNadpisać?',
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.No) \
+            != QMessageBox.Yes:
+        return
 
     # sprawdz czy nie ma poprzedniej wersji pliku
     rozsz = ['shp', 'shx', 'dbf', 'prj', 'sbx', 'cpg', 'qix', ]

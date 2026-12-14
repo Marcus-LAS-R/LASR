@@ -1,16 +1,20 @@
 import os
 
-from PyQt5.QtWidgets import QDialog, QFileDialog
-from PyQt5.QtCore import QVariant
+from PyQt5.QtWidgets import (
+    QDialog, QFileDialog, QGroupBox, QLabel, QLineEdit, QPushButton,
+)
+from PyQt5.QtCore import QRect, QVariant
 from qgis.core import (
     Qgis, QgsFeature, QgsMessageLog, QgsProject, QgsVectorFileWriter,
-    QgsVectorLayer, QgsField, QgsFields,
+    QgsVectorLayer, QgsField, QgsFields, QgsWkbTypes,
 )
 
 from .baza_wrapper import Baza
 from .shp_dopisz_kody import DopiszKody
 from . import kasowniki
 from . import warstwa_opisow_dock as opis
+from . import shp_przygCiecie
+from .przyciski import QMessageBox
 from .ui.ui_przygCiecieStUPUL import Ui_Dialog
 
 _TEMP = 'WYDZ_POL_stare_multipart'
@@ -65,6 +69,107 @@ class _Dialog(QDialog):
         self.ui.pushButton_baza.clicked.connect(self._wybierz_baze)
         self.ui.lineEdit_wydz.textChanged.connect(self._aktualizuj_ok)
         self.ui.lineEdit_baza.textChanged.connect(self._aktualizuj_ok)
+        self._sekcja_ciecia()
+        # Uruchom: najpierw pytanie o nadpisanie istniejących warstw
+        self.ui.pushButton_ok.clicked.disconnect()
+        self.ui.pushButton_ok.clicked.connect(self._akceptuj)
+
+    def _sekcja_ciecia(self):
+        """Sekcja "Przygotuj WYDZ do cięcia" - wyszarzona do zaznaczenia
+        pola w tytule; to samo co "Przygotuj wydzielenia do cięcia"
+        (shp_przygCiecie.przygotuj_wydz_do_ciecia) dla wskazanej warstwy LS
+        - wynik WYDZ.shp (oraz PNSW, LINIE, ODDZ, pozaewidencyjne,
+        OBSZARY_CIECIA) w folderze LS."""
+        self.setMinimumSize(520, 300)
+        self.setMaximumSize(520, 300)
+        self.resize(520, 300)
+        gb = QGroupBox('Przygotuj WYDZ do cięcia', self)
+        gb.setGeometry(QRect(10, 128, 500, 112))
+        gb.setCheckable(True)
+        gb.setChecked(False)
+        gb.toggled.connect(self._aktualizuj_ok)
+        QLabel('Warstwa LS:', gb).setGeometry(QRect(10, 30, 120, 16))
+        self.le_ls = QLineEdit(gb)
+        self.le_ls.setGeometry(QRect(135, 28, 280, 22))
+        self.le_ls.textChanged.connect(self._aktualizuj_ok)
+        self.le_ls.textChanged.connect(self._opis_wyniku_ciecia)
+        b = QPushButton('Wskaż...', gb)
+        b.setGeometry(QRect(425, 28, 65, 23))
+        b.clicked.connect(self._wybierz_ls)
+        QLabel('Wynik:', gb).setGeometry(QRect(10, 62, 120, 16))
+        self.lbl_wyn_ciecia = QLabel(gb)
+        self.lbl_wyn_ciecia.setGeometry(QRect(135, 56, 355, 48))
+        self.lbl_wyn_ciecia.setWordWrap(True)
+        f = self.lbl_wyn_ciecia.font()
+        f.setItalic(True)
+        self.lbl_wyn_ciecia.setFont(f)
+        self.gb_ciecie = gb
+        self.ui.pushButton_ok.move(100, 258)
+        self.ui.pushButton_cancel.move(360, 258)
+        ls = self._ls_z_projektu()
+        if ls is not None:
+            self.le_ls.setText(ls.dataProvider().dataSourceUri()
+                               .split('|')[0])
+        self.ui.lineEdit_baza.textChanged.connect(self._ls_przy_bazie)
+
+    def _ls_przy_bazie(self, baza):
+        """Bez LS w projekcie - domyślnie SHP\\LS.shp obok bazy."""
+        if self.ls_sc() or not baza:
+            return
+        sc = os.path.join(os.path.dirname(baza.strip()), 'SHP', 'LS.shp')
+        if os.path.isfile(sc):
+            self.le_ls.setText(os.path.normpath(sc))
+
+    @staticmethod
+    def _ls_z_projektu():
+        for lyr in QgsProject.instance().mapLayers().values():
+            if isinstance(lyr, QgsVectorLayer) and \
+                    lyr.name().upper() == 'LS' and \
+                    lyr.geometryType() == QgsWkbTypes.PolygonGeometry:
+                return lyr
+        return None
+
+    def _wybierz_ls(self):
+        start = self.le_ls.text().strip() or self._folder_wydz()
+        sc = QFileDialog.getOpenFileName(
+            self, 'Wskaż warstwę LS', start, 'Shapefile (*.shp)')[0]
+        if sc:
+            self.le_ls.setText(os.path.normpath(sc))
+
+    def _opis_wyniku_ciecia(self, *_):
+        sc = self.ls_sc()
+        self.lbl_wyn_ciecia.setText(
+            os.path.join(os.path.dirname(sc), 'WYDZ.shp') +
+            ' (+ PNSW, LINIE, ODDZ, pozaewidencyjne, OBSZARY_CIECIA)'
+            if sc else '')
+
+    def ciecie(self):
+        return self.gb_ciecie.isChecked()
+
+    def ls_sc(self):
+        return self.le_ls.text().strip()
+
+    def _akceptuj(self):
+        if self.ciecie() and not os.path.isfile(self.ls_sc()):
+            QMessageBox.warning(self, self.windowTitle(),
+                                'Wskaż istniejącą warstwę LS.')
+            return
+        jest = []
+        stare = os.path.join(os.path.dirname(self.baza_sc()), 'SHP_stare',
+                             'WYDZ_POL_stare.shp')
+        if os.path.isfile(stare):
+            jest.append(stare)
+        if self.ciecie():
+            wydz = shp_przygCiecie.wydz_istnieje(self.ls_sc())
+            if wydz:
+                jest.append(wydz)
+        if jest and QMessageBox.question(
+                self, self.windowTitle(),
+                'Taka warstwa już jest:\n' + '\n'.join(jest) +
+                '\n\nNadpisać?', QMessageBox.Yes | QMessageBox.No,
+                QMessageBox.No) != QMessageBox.Yes:
+            return
+        self.accept()
 
     def _folder_startowy(self):
         for lyr in QgsProject.instance().mapLayers().values():
@@ -107,9 +212,11 @@ class _Dialog(QDialog):
             self.ui.label_wyj.setText(
                 os.path.join(os.path.dirname(sc), 'SHP_stare'))
 
-    def _aktualizuj_ok(self):
+    def _aktualizuj_ok(self, *_):
         ok = bool(self.ui.lineEdit_wydz.text().strip()) and \
              bool(self.ui.lineEdit_baza.text().strip())
+        if getattr(self, 'gb_ciecie', None) is not None and self.ciecie():
+            ok = ok and bool(self.ls_sc())
         self.ui.pushButton_ok.setEnabled(ok)
 
     def wydz_sc(self):
@@ -166,6 +273,32 @@ class PrzygotujCiecieStUPUL:
             'OK', 'Warstwy utworzone w folderach SHP_stare i SHP_opis',
             Qgis.Success, 10)
         QgsMessageLog.logMessage('--- KONIEC ---', 'Las-R', Qgis.Info)
+
+        if dlg.ciecie():
+            self._przygotuj_ciecie(dlg.ls_sc())
+
+    def _przygotuj_ciecie(self, ls_sc):
+        """"Przygotuj wydzielenia do cięcia" dla warstwy LS z okna - warstwa
+        z projektu, jeśli jest wczytana (ręcznie ustawione kodowanie),
+        inaczej z pliku. O nadpisanie WYDZ.shp okno już zapytało."""
+        ls = None
+        for lyr in QgsProject.instance().mapLayers().values():
+            try:
+                zrodlo = lyr.dataProvider().dataSourceUri().split('|')[0]
+                if zrodlo and os.path.normcase(os.path.abspath(zrodlo)) == \
+                        os.path.normcase(os.path.abspath(ls_sc)):
+                    ls = lyr
+                    break
+            except Exception:
+                continue
+        if ls is None:
+            ls = QgsVectorLayer(ls_sc, 'LS', 'ogr')
+        if not ls.isValid():
+            self.iface.messageBar().pushMessage(
+                'BŁĄD', 'Nie można wczytać warstwy LS: ' + ls_sc,
+                Qgis.Critical, 10)
+            return
+        shp_przygCiecie.przygotuj_wydz_do_ciecia(self.iface, ls, pytaj=False)
 
     def _utworz_warstwy_opis(self, kat_root):
         """Tworzy folder SHP_opis (siostrzany do SHP_stare) z pustymi
