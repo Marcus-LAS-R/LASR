@@ -1,6 +1,23 @@
 CHANGELOG — Wtyczka Las-R
 ==============================
 
+Wersja 2.0nx — 2026-12-21
+------------------------------------------------
+
+1. NOWOŚĆ: Utwórz płyty na oddanie - gdy w jednej bazie (folderze) jest
+   więcej niż jedna gmina (także miasto i obszar wiejski), skrypt pyta,
+   co z nią zrobić:
+   - "Pozostaw w całości" - jedna część i jedna płyta Gm. dla całej
+     bazy, baza na płycie tylko raz,
+   - "Podziel na gminy" - każda gmina osobno, z bazą okrojoną do tej
+     gminy (bez obrębów, działek, wydzieleń i właścicieli innych gmin)
+     i z własną płytą Gm. (np. Gm.Ozimek_M i Gm.Ozimek_OW).
+   Dotąd każda gmina dostawała kopię całej bazy - na płycie Całościowej
+   ta sama baza leżała kilka razy, a płyta gminy zawierała dane innych
+   gmin.
+2. POPRAWKA: Utwórz płyty na oddanie - nazwy gmin i płyt Gm. brane
+   także z bazy, gdy brak ich w GMIN.shp (koniec dziwnych nazw płyt).
+
 Wersja 2.0mx — 2026-12-15
 ------------------------------------------------
 
