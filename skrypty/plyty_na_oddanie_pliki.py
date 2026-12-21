@@ -14,6 +14,17 @@ domyślne DOMYSLNE_PLYT); podfoldery części tylko z zaznaczonych pozycji.
 Część = jedna gmina (MUNICIP) folderu gminy, nazwa <TERYT6>_<typ>_<Nazwa>
 [_M/_MW/_OW] - tak też nazywane są bazy (<część>.mdb, <część>_anonim.mdb).
 
+Folder z kilkoma gminami (MUNICIP w WYDZ.shp albo w bazie; miasto
+i obszar wiejski to dwie gminy) - użytkownik wybiera (przebuduj_czesci):
+    W_CALOSCI - jedna część nazwana od folderu: baza raz, bez okrajania,
+                SHP/operaty/mapy/raporty wszystkich gmin, OGOLNE
+                w SHP/OGOLNE/<MUNICIP>_*; jedna płyta Gm. dla folderu,
+    PODZIEL   - część na gminę: baza okrojona do gminy (silnik Podziel
+                obiekt), pozostałe pliki filtrowane po MUNICIP; każda gmina
+                (także M i OW) na osobnej płycie Gm.
+TERYT i nazwa gminy - z bazy (F_MUNICIPALITY), gdy brak TERYT z GMIN.shp
+i nazwy folderu albo gdy w folderze jest kilka gmin.
+
 Bazy (kopie bez kwerend, zwykła i zanonimizowana) i połączone warstwy SHP
 przygotowuje raz (dla sumy zaznaczeń wszystkich płyt) część QGIS-owa
 (plyty_na_oddanie.py) w folderze przygotowania - każda płyta bierze z niego
@@ -38,6 +49,12 @@ FOLDER_WYNIKOWY = '_Plyty_na_oddanie'
 FOLDER_PRZYGOTOWANIA = '.przygotowanie' + pw.TMP
 TMP = pw.TMP
 LIMIT_DVD = 4700 * 1000 * 1000  # 4,7 GB (pojemność płyty DVD)
+
+# folder z kilkoma gminami: pozostaw w całości / podziel na gminy
+W_CALOSCI = 'w_calosci'
+PODZIEL = 'podziel'
+ETYKIETY_TRYBOW = {W_CALOSCI: 'Pozostaw w całości',
+                   PODZIEL: 'Podziel na gminy'}
 
 CALOSC = 'calosc'
 GMINY = 'gminy'
@@ -175,14 +192,23 @@ def docx_obrebu(folder, municip, community):
     return zwykle, [max(lst, key=sp._mtime) for _, lst in sorted(bdo.items())]
 
 
-def foldery_shp_czesci(folder, municip, obreby):
-    """{community: folder SHP} - pierwszy projekt mapy obrębu
-    (_MAPY/<MUNICIP>_*/<COMMUNITY>_*/SHP, rezerwowo _ROBOCZE)."""
+def id_obrebu(ob, z_gmina=False):
+    """Klucz obrębu w części: COMMUNITY, w części z kilkoma gminami
+    MUNICIP.COMMUNITY (numery obrębów powtarzają się między gminami)."""
+    return f"{ob['municip']}.{ob['community']}" if z_gmina \
+        else ob['community']
+
+
+def foldery_shp_czesci(folder, municip, obreby, z_gmina=False):
+    """{community (z_gmina: MUNICIP.COMMUNITY): folder SHP} - pierwszy
+    projekt mapy obrębu (_MAPY/<MUNICIP>_*/<COMMUNITY>_*/SHP, rezerwowo
+    _ROBOCZE); MUNICIP z obrębu, a gdy go nie ma - municip."""
     wyn = {}
     for ob in obreby:
-        kat = sp._foldery_shp_obrebu(folder, municip, ob['community'])
+        ob = dict(ob, municip=ob.get('municip') or municip)
+        kat = sp._foldery_shp_obrebu(folder, ob['municip'], ob['community'])
         if kat:
-            wyn[ob['community']] = kat[0]
+            wyn[id_obrebu(ob, z_gmina)] = kat[0]
     return wyn
 
 
@@ -226,6 +252,17 @@ def pliki_ogolne(folder, municip):
         if wyn:
             return wyn
     return []
+
+
+def cel_ogolnego(cz, plik):
+    """Ścieżka pliku OGOLNE względem SHP/OGOLNE: sama nazwa, a w części
+    z kilkoma gminami <folder gminy z _MAPY>/<nazwa> (pliki gmin mają te
+    same nazwy)."""
+    if len(municipy_czesci(cz)) > 1:
+        return os.path.join(
+            os.path.basename(os.path.dirname(os.path.dirname(plik))),
+            os.path.basename(plik))
+    return os.path.basename(plik)
 
 
 def _katalogi_mapy_plotowania(folder, municip=None):
@@ -296,9 +333,16 @@ def czesci_z_gmin(gminy):
                     'teryt': teryt,
                     'nazwa': nazwa_czesci(teryt, ob['municip'], g['nazwa'],
                                           ob['nazwa_folderu']),
-                    'obreby': []}
+                    'obreby': [], 'municipy': [ob['municip']],
+                    'tryb': None}
             czesci[k]['obreby'].append(ob)
-    wyn = sorted(czesci.values(), key=lambda c: c['nazwa'].lower())
+    return _uporzadkuj(list(czesci.values()))
+
+
+def _uporzadkuj(czesci):
+    """Sortowanie po nazwie, unikalne nazwy (_2, _3...), obręby
+    po (MUNICIP, COMMUNITY)."""
+    wyn = sorted(czesci, key=lambda c: c['nazwa'].lower())
     uzyte = {}
     for c in wyn:  # dwie części o tej samej nazwie (np. dwa foldery)
         n = uzyte.get(c['nazwa'], 0)
@@ -306,8 +350,116 @@ def czesci_z_gmin(gminy):
         if n:
             c['nazwa'] = f"{c['nazwa']}_{n + 1}"
     for c in wyn:
-        c['obreby'].sort(key=lambda o: o['community'])
+        c['obreby'].sort(key=lambda o: (o['municip'], o['community']))
     return wyn
+
+
+def municipy_czesci(cz):
+    return cz.get('municipy') or [cz['municip']]
+
+
+# ------------------------------------------------- foldery z kilkoma gminami
+
+def gminy_bazy(obreby_bazy):
+    """[(klucz obrębu, nazwa gminy, ...)] z bazy (podziel_obiekt.
+    obreby_bazy) -> {grupa '3017035': nazwa gminy z F_MUNICIPALITY}."""
+    wyn = {}
+    for wiersz in obreby_bazy or ():
+        g = po.grupa_obrebu(wiersz[0])
+        if g and not wyn.get(g):
+            wyn[g] = wiersz[1] or ''
+    return wyn
+
+
+def wielogminne(czesci, gminy_baz=None):
+    """{folder: [MUNICIP...]} folderów z więcej niż jedną gminą - w WYDZ.shp
+    (części) albo w bazie (gminy_baz: {folder: {grupa: nazwa}})."""
+    gminy_baz = gminy_baz or {}
+    wyn = {}
+    for c in czesci:
+        wyn.setdefault(c['folder'], set()).update(municipy_czesci(c))
+    for folder, gm in gminy_baz.items():
+        if folder in wyn:
+            wyn[folder].update(g[4:7] for g in gm)
+    return {f: sorted(m) for f, m in wyn.items() if len(m) > 1}
+
+
+def opis_gmin_folderu(folder, czesci, gminy_baz=None):
+    """Linie do okna wyboru: gminy folderu z WYDZ.shp i z bazy."""
+    gb = (gminy_baz or {}).get(folder, {})
+    z_bazy = {g[4:7]: (g, n) for g, n in gb.items()}
+    z_wydz = {c['municip']: c['nazwa'] for c in czesci
+              if c['folder'] == folder}
+    wyn = []
+    for m in sorted(set(z_bazy) | set(z_wydz)):
+        g, n = z_bazy.get(m, (None, ''))
+        zrodla = [z for z, jest in (('WYDZ', m in z_wydz),
+                                    ('baza', m in z_bazy)) if jest]
+        nazwa = n or z_wydz.get(m, '')
+        wyn.append(' '.join(x for x in (g or m, nazwa) if x) +
+                   f" ({', '.join(zrodla)})")
+    return wyn
+
+
+def _nazwa_plyty_gminy(nazwa_cz):
+    """'301703_5_Odolanow_OW' -> 'Odolanow_OW' (płyta Gm. gminy
+    z podzielonego folderu)."""
+    return re.sub(r'^\d{6}_\d_', '', nazwa_cz) or nazwa_cz
+
+
+def _z_bazy(c, grupa, nazwa):
+    """TERYT, nazwa części i gminy z bazy (grupa '3017035')."""
+    teryt = grupa[:6]
+    c['teryt'] = teryt
+    c['nazwa'] = nazwa_czesci(teryt, c['municip'], nazwa or
+                              c['nazwa_gminy'])
+    c['nazwa_gminy'] = pw.nazwa_z_folderu(c['nazwa']) or c['nazwa_gminy']
+    c['klucz_gminy'] = teryt
+
+
+def _scal(folder, czesci):
+    """Jedna część z części folderu (Pozostaw w całości)."""
+    nazwa = nazwa_czesci('', None, '', os.path.basename(
+        os.path.normpath(folder)))
+    obreby = [ob for c in czesci for ob in c['obreby']]
+    return {'klucz_gminy': ('folder', os.path.normcase(folder)),
+            'nazwa_gminy': nazwa, 'folder': folder, 'municip': None,
+            'municipy': sorted({m for c in czesci
+                                for m in municipy_czesci(c)}),
+            'teryt': '', 'nazwa': nazwa, 'obreby': obreby,
+            'tryb': W_CALOSCI,
+            'gminy': sorted(c['nazwa'] for c in czesci)}
+
+
+def przebuduj_czesci(czesci, gminy_baz=None, decyzje=None):
+    """Części po decyzjach dla folderów z kilkoma gminami.
+    gminy_baz: {folder: {grupa: nazwa}} z baz folderów - TERYT/nazwa gminy
+    dla części bez TERYT i w folderach z kilkoma gminami;
+    decyzje: {folder: W_CALOSCI|PODZIEL} (brak - jak dotąd: każda gmina
+    osobno, z całą bazą)."""
+    gminy_baz, decyzje = gminy_baz or {}, decyzje or {}
+    wiel = wielogminne(czesci, gminy_baz)
+    wyn, scal = [], {}
+    for c in czesci:
+        c = dict(c, obreby=list(c['obreby']))
+        gb = gminy_baz.get(c['folder'], {})
+        grupa = {g[4:7]: g for g in gb}.get(c['municip'])
+        if grupa and (not c['teryt'] or c['folder'] in wiel):
+            _z_bazy(c, grupa, gb[grupa])
+        c['tryb'] = decyzje.get(c['folder']) if c['folder'] in wiel \
+            else None
+        if c['tryb'] == W_CALOSCI:
+            scal.setdefault(c['folder'], []).append(c)
+            continue
+        if c['tryb'] == PODZIEL:
+            c['grupa'] = grupa
+            c['klucz_gminy'] = (c['teryt'] or os.path.normcase(c['folder']),
+                                c['municip'])
+            c['nazwa_gminy'] = _nazwa_plyty_gminy(c['nazwa'])
+        wyn.append(c)
+    for folder, cz in scal.items():
+        wyn.append(_scal(folder, cz))
+    return _uporzadkuj(wyn)
 
 
 def _bez_dubli(lista):
@@ -331,22 +483,32 @@ def _bez_dubli_nazw(lista):
 
 def uzupelnij_czesc(cz, opcje):
     """Pliki części dla opcji (suma list wszystkich płyt): baza, pliki
-    {rodzaj z _PLIKI: [źródła]}, źródła SHP, pliki OGOLNE, braki."""
+    {rodzaj z _PLIKI: [źródła]}, źródła SHP, pliki OGOLNE, braki. Część
+    może mieć kilka gmin (municipy - Pozostaw w całości)."""
     bazy = bazy_folderu(cz['folder'])
     cz['baza'] = bazy[0] if bazy else None
     cz['bazy_inne'] = bazy[1:]
+    municipy = municipy_czesci(cz)
+    wiele = len(municipy) > 1
     pliki = {r: [] for r, _, _ in _PLIKI}
     braki = []
-    dod_obreby, dod_gmina = mapy_z_mapy_plotowania(
-        cz['folder'], cz['municip'], [o['community'] for o in cz['obreby']])
-    # atlas/legenda całej gminy (<MUNICIP>_*_ATLAS/LEG.pdf) - raz na część
-    for klucz, rodzaj in (('mapy', sp.MAPY), ('atlasy', sp.ATLASY)):
-        if opcje.get(klucz):
-            pliki[klucz] += dod_gmina[rodzaj]
+    dod_obreby, dod_gmina = {}, {}
+    for m in municipy:
+        ob_m, dod_gmina[m] = mapy_z_mapy_plotowania(
+            cz['folder'], m,
+            [o['community'] for o in cz['obreby'] if o['municip'] == m])
+        for com, d in ob_m.items():
+            dod_obreby[(m, com)] = d
+        # atlas/legenda całej gminy (<MUNICIP>_*_ATLAS/LEG.pdf) - raz
+        for klucz, rodzaj in (('mapy', sp.MAPY), ('atlasy', sp.ATLASY)):
+            if opcje.get(klucz):
+                pliki[klucz] += dod_gmina[m][rodzaj]
     for ob in cz['obreby']:
         p = pw.pliki_obrebu(ob['folder'], ob['municip'], ob['community'])
-        p[pw.MAPY] = p[pw.MAPY] + dod_obreby[ob['community']][sp.MAPY]
-        p[pw.ATLASY] = p[pw.ATLASY] + dod_obreby[ob['community']][sp.ATLASY]
+        dod = dod_obreby[(ob['municip'], ob['community'])]
+        gm = dod_gmina[ob['municip']]
+        p[pw.MAPY] = p[pw.MAPY] + dod[sp.MAPY]
+        p[pw.ATLASY] = p[pw.ATLASY] + dod[sp.ATLASY]
         for klucz, rodzaj in (('operaty', pw.OPERATY),
                               ('operaty_bdo', pw.OPERATY_BDO),
                               ('mapy', pw.MAPY), ('atlasy', pw.ATLASY)):
@@ -358,11 +520,11 @@ def uzupelnij_czesc(cz, opcje):
             pliki['operaty_docx'] += zw
             pliki['operaty_bdo_docx'] += bdo
         atl = [os.path.basename(s).upper()
-               for s in p[pw.ATLASY] + dod_gmina[sp.ATLASY]]
+               for s in p[pw.ATLASY] + gm[sp.ATLASY]]
         brak = [n for n, klucz, jest in (
             ('operat', 'operaty', p[pw.OPERATY]),
             ('operat BDO', 'operaty_bdo', p[pw.OPERATY_BDO]),
-            ('mapa', 'mapy', p[pw.MAPY] + dod_gmina[sp.MAPY]),
+            ('mapa', 'mapy', p[pw.MAPY] + gm[sp.MAPY]),
             ('atlas', 'atlasy', any('ATLAS' in n for n in atl)),
             ('legenda', 'atlasy', any('_LEG' in n for n in atl)))
             if opcje.get(klucz) and not jest]
@@ -375,24 +537,30 @@ def uzupelnij_czesc(cz, opcje):
         # ten sam plik w PLOTOWANIE i _MAPY/PLOTOWANIE - raz (pierwszy)
         cz['pliki'][k] = _bez_dubli_nazw(cz['pliki'][k])
     cz['foldery_shp'] = (foldery_shp_czesci(cz['folder'], cz['municip'],
-                                            cz['obreby'])
+                                            cz['obreby'], wiele)
                          if opcje.get('shp') else {})
     cz['shp'] = zrodla_shp(cz['foldery_shp'])
-    bez_shp = [ob['community'] for ob in cz['obreby']
-               if ob['community'] not in cz['foldery_shp']]
+    bez_shp = [id_obrebu(ob, wiele) for ob in cz['obreby']
+               if id_obrebu(ob, wiele) not in cz['foldery_shp']]
     if opcje.get('shp') and bez_shp:
         braki.append('brak SHP mapy obrębu (_MAPY): ' + ', '.join(bez_shp))
-    cz['ogolne'] = (pliki_ogolne(cz['folder'], cz['municip'])
+    cz['ogolne'] = ([p for m in municipy
+                     for p in pliki_ogolne(cz['folder'], m)]
                     if opcje.get('ogolne') else [])
     # raporty TPU z <folder gminy>/Raporty_TPU - bez danych osobowych
-    cz['raporty'] = (tp.raporty_na_plyte(
-        cz['folder'], cz['municip'], [o['community'] for o in cz['obreby']])
+    cz['raporty'] = ([r for m in municipy for r in tp.raporty_na_plyte(
+        cz['folder'], m,
+        [o['community'] for o in cz['obreby'] if o['municip'] == m])]
         if opcje.get('raporty') else [])
     if opcje.get('raporty') and not cz['raporty']:
         braki.append(f'brak raportów TPU ({tp.FOLDER_RAPORTOW} obok bazy - '
                      'Generuj › Zestawienia raportów TPU)')
     if cz['baza'] is None and (opcje.get('bazy') or opcje.get('anonim')):
         braki.insert(0, 'BRAK BAZY .mdb w folderze gminy')
+    elif (cz.get('tryb') == PODZIEL and not cz.get('grupa') and
+          (opcje.get('bazy') or opcje.get('anonim'))):
+        cz['baza'] = None
+        braki.insert(0, 'gminy nie ma w bazie folderu - baza pominięta')
     cz['braki'] = braki
     return cz
 
@@ -474,8 +642,12 @@ def przygotowane_czesci(plyta, c, przygotowanie):
         wyn += [(os.path.join(kat, p), os.path.join(SHP, p))
                 for p in _lista(kat)]
     if o.get('ogolne'):
-        wyn += [(os.path.join(kat, OGOLNE, p), os.path.join(SHP, OGOLNE, p))
-                for p in _lista(os.path.join(kat, OGOLNE))]
+        kat_og = os.path.join(kat, OGOLNE)
+        for kor, _, pliki in sorted(os.walk(kat_og)):
+            for p in sorted(pliki):
+                wzgl = os.path.relpath(os.path.join(kor, p), kat_og)
+                wyn.append((os.path.join(kat_og, wzgl),
+                            os.path.join(SHP, OGOLNE, wzgl)))
     return wyn
 
 
@@ -684,9 +856,13 @@ def opis_planu(plan, czesci, uwagi=(), rozmiary=None, limit=LIMIT_DVD):
     L.append('GMINY')
     for c in czesci:
         L.append(f"  {c['nazwa']} ({os.path.basename(c['folder'])}, "
-                 f"MUNICIP {c['municip']}):")
-        L.append('    baza: ' + (os.path.basename(c['baza']) if c['baza']
-                                 else 'BRAK'))
+                 f"MUNICIP {', '.join(municipy_czesci(c))}):")
+        baza = os.path.basename(c['baza']) if c['baza'] else 'BRAK'
+        if c.get('tryb') == PODZIEL and c['baza']:
+            baza += ' - okrojona do gminy (folder z kilkoma gminami)'
+        elif c.get('tryb') == W_CALOSCI:
+            baza += ' - w całości (gminy: ' + ', '.join(c['gminy']) + ')'
+        L.append('    baza: ' + baza)
         if c['bazy_inne']:
             L.append('    UWAGA: w folderze są też starsze bazy: ' +
                      ', '.join(os.path.basename(b) for b in c['bazy_inne']))

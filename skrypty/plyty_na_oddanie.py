@@ -25,6 +25,13 @@ danych osobowych: bez raportów 3, 5, 8, Zestawienie raportów bez ich
 arkuszy (tpu_raporty_pliki.raporty_na_plyte). Płyta większa niż 4,7 GB -
 ostrzeżenie.
 
+Folder z kilkoma gminami (w WYDZ.shp albo w bazie; miasto i obszar wiejski
+to dwie gminy) - okno wyboru dla każdego takiego folderu: Pozostaw
+w całości (jedna część i jedna płyta Gm., baza raz) albo Podziel na gminy
+(część i płyta Gm. na gminę, baza okrojona silnikiem Podziel obiekt -
+gminy spoza F_MUNICIPALITY: pytanie o dopisanie, wydzielenia rozliczone na
+działkach innej gminy: pytanie o kontynuację).
+
 Plan, pliki, kopiowanie - plyty_na_oddanie_pliki.py. Źródła nie są
 zmieniane.
 """
@@ -37,18 +44,24 @@ from PyQt5.QtGui import QFont
 from PyQt5.QtWidgets import (
     QApplication, QCheckBox, QDialog, QFileDialog, QGridLayout, QGroupBox,
     QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
-    QPlainTextEdit, QProgressDialog, QPushButton, QRadioButton, QTabWidget,
-    QVBoxLayout, QWidget,
+    QComboBox, QPlainTextEdit, QProgressDialog, QPushButton, QRadioButton,
+    QScrollArea, QTabWidget, QVBoxLayout, QWidget,
 )
 from qgis.core import Qgis, QgsMessageLog
 
 from . import plyty_na_oddanie_pliki as pp
+from . import podziel_obiekt_pliki as po
 from . import przygotuj_na_wylozenia_pliki as pw
 from .baza_anonimizuj import anonimizuj_baze
 from .baza_wrapper import Baza
 from .przyciski import QDialogButtonBox, QMessageBox
+from .podziel_obiekt import _potwierdz_konflikty, obreby_bazy
 from .przygotuj_na_wylozenia import obreby_folderu
+from .rozdziel_upul_isl.core import rozdziel as R
 from .rozdziel_upul_isl.core.rozdziel import kompaktuj
+from .rozdziel_upul_isl.gui.dialog_gmin import (
+    opis_dopisanych, zapytaj_o_gminy,
+)
 from .shp_polacz_warstwy import polacz_warstwe
 from .spakuj_do_opiniowania import foldery_kandydaci
 from .znacznik_czasu import znacznik
@@ -361,6 +374,69 @@ class PlytyDialog(QDialog):
         self.accept()
 
 
+class WyborGminDialog(QDialog):
+    """Foldery z kilkoma gminami: Pozostaw w całości / Podziel na gminy
+    (osobno dla każdego folderu)."""
+
+    def __init__(self, wiel, czesci, gminy_baz, parent=None):
+        super().__init__(parent)
+        self.setWindowTitle(_TYTUL)
+        self.resize(720, 420)
+        uklad = QVBoxLayout(self)
+        opis = QLabel(
+            'W tych folderach (bazach) jest więcej niż jedna gmina (miasto '
+            'i obszar wiejski to dwie gminy).\n\n'
+            'Pozostaw w całości - jedna część nazwana od folderu: baza raz, '
+            'bez okrajania, pliki wszystkich gmin; jedna płyta Gm.\n'
+            'Podziel na gminy - każda gmina osobno: baza okrojona do gminy, '
+            'SHP, operaty, mapy i raporty tylko tej gminy; osobna płyta Gm. '
+            'dla każdej gminy.')
+        opis.setWordWrap(True)
+        uklad.addWidget(opis)
+
+        wnetrze = QWidget()
+        siatka = QGridLayout(wnetrze)
+        self._combo = {}
+        for w, folder in enumerate(sorted(wiel)):
+            gminy = pp.opis_gmin_folderu(folder, czesci, gminy_baz)
+            et = QLabel(f'<b>{os.path.basename(os.path.normpath(folder))}'
+                        '</b><br>' + '<br>'.join(gminy))
+            et.setTextInteractionFlags(Qt.TextSelectableByMouse)
+            cb = QComboBox()
+            for tryb in (pp.W_CALOSCI, pp.PODZIEL):
+                cb.addItem(pp.ETYKIETY_TRYBOW[tryb], tryb)
+            siatka.addWidget(et, w, 0)
+            siatka.addWidget(cb, w, 1, Qt.AlignTop)
+            self._combo[folder] = cb
+        siatka.setColumnStretch(0, 1)
+        siatka.setRowStretch(len(wiel), 1)
+        przewijanie = QScrollArea()
+        przewijanie.setWidgetResizable(True)
+        przewijanie.setWidget(wnetrze)
+        uklad.addWidget(przewijanie, 1)
+
+        wszystkie = QHBoxLayout()
+        wszystkie.addWidget(QLabel('Wszystkie:'))
+        for tryb in (pp.W_CALOSCI, pp.PODZIEL):
+            b = QPushButton(pp.ETYKIETY_TRYBOW[tryb])
+            b.clicked.connect(lambda _, t=tryb: self._ustaw_wszystkie(t))
+            wszystkie.addWidget(b)
+        wszystkie.addStretch(1)
+        uklad.addLayout(wszystkie)
+
+        bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        bb.accepted.connect(self.accept)
+        bb.rejected.connect(self.reject)
+        uklad.addWidget(bb)
+
+    def _ustaw_wszystkie(self, tryb):
+        for cb in self._combo.values():
+            cb.setCurrentIndex(cb.findData(tryb))
+
+    def decyzje(self):
+        return {f: cb.currentData() for f, cb in self._combo.items()}
+
+
 class PodgladDialog(QDialog):
     """Płyty -> gminy, braki, szacowane rozmiary przed utworzeniem."""
 
@@ -403,13 +479,63 @@ def _usun(sc):
         pass
 
 
-def przygotuj_bazy(cz, katalog, bledy, zwykla_tez=True, anonim_tez=True):
+def okroj_baze(cz, cel, uwagi):
+    """Kopia bazy części okrojona do jej gminy (Podziel na gminy) - silnik
+    Podziel obiekt. Wyjątek przy błędzie (kopia usunięta)."""
+    pdz = cz['_podzial']
+    R.skopiuj_baze(cz['baza'], cel)
+    kopia = Baza(cel)
+    if not kopia.polacz():
+        _usun(cel)
+        raise RuntimeError('nie udało się połączyć z kopią bazy do '
+                           'okrojenia')
+    try:
+        licz = R.wyczysc_kopie(kopia, pdz['przydzial'], cz['grupa'],
+                               pdz['analiza']['arodes_grupa'],
+                               pdz['analiza']['obreby_adr'])
+        if licz is not None and pdz['nowe_gminy']:
+            dop = R.dopisz_gminy_do_kopii(kopia, pdz['nowe_gminy'])
+            if dop is None or dop:
+                uwagi.append(opis_dopisanych(cz['nazwa'], dop,
+                                             pdz['nowe_gminy']))
+    finally:
+        kopia.zamknij()
+    if licz is None:
+        _usun(cel)
+        raise RuntimeError('błąd okrajania bazy do gminy - szczegóły '
+                           'w logu Las-R')
+    _log(f"{cz['nazwa']}: baza okrojona do gminy {cz['grupa']}: {licz}")
+
+
+def przygotuj_bazy(cz, katalog, bledy, zwykla_tez=True, anonim_tez=True,
+                   uwagi=None):
     """<katalog>/<część>.mdb (bez kwerend) i/lub <część>_anonim.mdb
     (zanonimizowana, bez kwerend) - skompaktowane (usunięte dane nie
-    zostają w pliku)."""
+    zostają w pliku). Podziel na gminy - z kopii okrojonej do gminy."""
     if not cz['baza'] or not (zwykla_tez or anonim_tez):
         return
     os.makedirs(katalog, exist_ok=True)
+    zrodlo = cz['baza']
+    okrojona = None
+    if cz.get('tryb') == pp.PODZIEL and cz.get('_podzial'):
+        # poza katalogiem baz (wszystko z niego trafia na płyty)
+        okrojona = os.path.join(os.path.dirname(katalog),
+                                cz['nazwa'] + '_okrojona' + pp.TMP + '.mdb')
+        try:
+            okroj_baze(cz, okrojona, uwagi if uwagi is not None else [])
+        except Exception as e:
+            bledy.append(f"{cz['nazwa']}: baza - {e}")
+            _log(f"{cz['nazwa']}: baza - {e}", Qgis.Critical)
+            return
+        zrodlo = okrojona
+    try:
+        _przygotuj_kopie(cz, zrodlo, katalog, bledy, zwykla_tez, anonim_tez)
+    finally:
+        if okrojona:
+            _usun(okrojona)
+
+
+def _przygotuj_kopie(cz, zrodlo, katalog, bledy, zwykla_tez, anonim_tez):
     zwykla = os.path.join(katalog, cz['nazwa'] + '.mdb')
     anonim = os.path.join(katalog, cz['nazwa'] + pp.PRZYROSTEK_ANONIM +
                           '.mdb')
@@ -417,7 +543,7 @@ def przygotuj_bazy(cz, katalog, bledy, zwykla_tez=True, anonim_tez=True):
     try:
         if not zwykla_tez:
             raise _Pomin()
-        shutil.copy2(cz['baza'], zwykla)
+        shutil.copy2(zrodlo, zwykla)
         b = Baza(zwykla)
         if not b.polacz():
             raise RuntimeError('nie udało się połączyć z kopią bazy')
@@ -436,7 +562,7 @@ def przygotuj_bazy(cz, katalog, bledy, zwykla_tez=True, anonim_tez=True):
     if not anonim_tez:
         return
     try:
-        shutil.copy2(cz['baza'], anonim)
+        shutil.copy2(zrodlo, anonim)
         if not anonimizuj_baze(anonim, usun_kwerendy=True):
             raise RuntimeError('nie udało się połączyć z kopią bazy')
         kompaktuj(anonim)
@@ -470,7 +596,7 @@ def przygotuj_shp(cz, katalog, bledy, uwagi):
                          f"{wynik['duplikaty']} duplikatów geometrii")
         uwagi += [f"{cz['nazwa']}: {u}" for u in wynik['uwagi']]
     for p in cz['ogolne']:
-        cel = os.path.join(katalog, pp.OGOLNE, os.path.basename(p))
+        cel = os.path.join(katalog, pp.OGOLNE, pp.cel_ogolnego(cz, p))
         os.makedirs(os.path.dirname(cel), exist_ok=True)
         try:
             shutil.copy2(p, cel)
@@ -530,6 +656,93 @@ def _pokaz_koniec(iface, tekst, raport):
         os.startfile(raport)
 
 
+def _gminy_baz(czesci, uwagi):
+    """({folder: {grupa: nazwa gminy}}, {folder: [klucze obrębów]}) z baz
+    folderów (najnowsza .mdb)."""
+    gminy_baz, obreby_baz = {}, {}
+    for folder in sorted({c['folder'] for c in czesci}):
+        bazy = pp.bazy_folderu(folder)
+        if not bazy:
+            continue
+        try:
+            ob = obreby_bazy(bazy[0])
+        except Exception as e:
+            ob = None
+            _log(f'{bazy[0]}: {e}', Qgis.Warning)
+        if ob is None:
+            uwagi.append(f'{os.path.basename(bazy[0])}: nie udało się '
+                         'odczytać gmin z bazy')
+            continue
+        gminy_baz[folder] = pp.gminy_bazy(ob)
+        obreby_baz[folder] = [k for k, _, _, _ in ob]
+    return gminy_baz, obreby_baz
+
+
+def _przygotuj_podzial(iface, czesci, gminy_baz, obreby_baz, uwagi):
+    """Analiza baz folderów do podziału na gminy (raz na bazę): przydział
+    obrębów, wydzielenia, brakujące gminy słownika (pytanie), wydzielenia
+    rozliczone na działkach innej gminy (pytanie). Zapisuje w częściach
+    '_podzial'. False - przerwano."""
+    foldery = {}
+    for c in czesci:
+        if c.get('tryb') == pp.PODZIEL and c.get('baza') and c.get('grupa'):
+            foldery.setdefault(c['folder'], []).append(c)
+    for folder, cz in sorted(foldery.items()):
+        baza_sc = cz[0]['baza']
+        nazwa_bazy = os.path.basename(baza_sc)
+        przydzial = {}
+        for k in obreby_baz.get(folder, ()):
+            g = po.grupa_obrebu(k)
+            if g:
+                przydzial[tuple(k)] = g
+        grupy_czesci = {c['grupa'] for c in cz}
+        pominiete = sorted(set(przydzial.values()) - grupy_czesci)
+        if pominiete:
+            uwagi.append(f'{nazwa_bazy}: gminy bazy bez wydzieleń w WYDZ.shp '
+                         '- nie trafią do żadnej bazy podzielonej: ' +
+                         ', '.join(f'{g} {gminy_baz[folder].get(g, "")}'
+                                   .strip() for g in pominiete))
+        baza = Baza(baza_sc, pomin_blokade=True)
+        if not baza.polacz():
+            uwagi.append(f'{nazwa_bazy}: nie udało się połączyć z bazą - '
+                         'bazy gmin pominięte')
+            for c in cz:
+                c['baza'] = None
+                c['braki'].insert(0, 'nie udało się połączyć z bazą - '
+                                     'baza pominięta')
+            continue
+        try:
+            analiza = R.analizuj_wydzielenia(baza, przydzial)
+            nazwy = {(g[:2], g[2:4], g[4:7]): n
+                     for g, n in gminy_baz[folder].items() if n}
+            nowe_gminy = zapytaj_o_gminy(
+                iface.mainWindow(), f'{_TYTUL} - {nazwa_bazy}', baza, nazwy)
+        finally:
+            baza.zamknij()
+        if nowe_gminy is None:
+            return False
+        if analiza['konflikty']:
+            if not _potwierdz_konflikty(iface, analiza['konflikty'],
+                                        po.GMINY):
+                return False
+            uwagi.append(
+                f"{nazwa_bazy}: {len(analiza['konflikty'])} wydzieleń "
+                'rozliczonych także na działkach innej gminy - w bazach '
+                'gmin rozliczenie niepełne: ' + ', '.join(
+                    a for a, _, _ in analiza['konflikty'][:30]) +
+                (' ...' if len(analiza['konflikty']) > 30 else ''))
+        if analiza['nieprzypisane']:
+            uwagi.append(
+                f"{nazwa_bazy}: {len(analiza['nieprzypisane'])} wydzieleń "
+                'z adresem spoza obrębów bazy - zostają w bazie każdej '
+                'gminy')
+        pdz = {'przydzial': przydzial, 'analiza': analiza,
+               'nowe_gminy': nowe_gminy}
+        for c in cz:
+            c['_podzial'] = pdz
+    return True
+
+
 def uruchom(iface):  # noqa
     dlg = PlytyDialog(iface.mainWindow())
     if dlg.exec_() != QDialog.Accepted:
@@ -560,10 +773,31 @@ def uruchom(iface):  # noqa
                             'Nie znaleziono żadnego obrębu w WYDZ.shp '
                             'zaznaczonych folderów.')
         return
-    pd.setLabelText('Wyszukiwanie plików...')
+    pd.setLabelText('Sprawdzanie gmin w bazach...')
     QApplication.processEvents()
-    czesci = [pp.uzupelnij_czesc(c, opcje) for c in pp.czesci_z_gmin(gminy)]
+    czesci = pp.czesci_z_gmin(gminy)
+    gminy_baz, obreby_baz = _gminy_baz(czesci, uwagi)
     pd.close()
+
+    # --- foldery (bazy) z kilkoma gminami: w całości / podziel
+    wiel = pp.wielogminne(czesci, gminy_baz)
+    decyzje = {}
+    if wiel:
+        wd = WyborGminDialog(wiel, czesci, gminy_baz, iface.mainWindow())
+        if wd.exec_() != QDialog.Accepted:
+            return
+        decyzje = wd.decyzje()
+    czesci = pp.przebuduj_czesci(czesci, gminy_baz, decyzje)
+    QApplication.setOverrideCursor(Qt.WaitCursor)
+    try:
+        czesci = [pp.uzupelnij_czesc(c, opcje) for c in czesci]
+    finally:
+        QApplication.restoreOverrideCursor()
+
+    if opcje['bazy'] or opcje['anonim']:
+        if not _przygotuj_podzial(iface, czesci, gminy_baz, obreby_baz,
+                                  uwagi):
+            return
 
     plan = pp.zaplanuj(czesci, plyty, sulmn, opcje_plyt)
     opis = pp.opis_planu(plan, czesci, uwagi, limit=limit)
@@ -602,7 +836,7 @@ def uruchom(iface):  # noqa
                     raise pp.Przerwano()
                 kat = os.path.join(przyg, cz['nazwa'])
                 przygotuj_bazy(cz, os.path.join(kat, pp.BAZY), bledy,
-                               opcje['bazy'], opcje['anonim'])
+                               opcje['bazy'], opcje['anonim'], uwagi_przyg)
                 QApplication.processEvents()
                 przygotuj_shp(cz, os.path.join(kat, pp.SHP), bledy,
                               uwagi_przyg)

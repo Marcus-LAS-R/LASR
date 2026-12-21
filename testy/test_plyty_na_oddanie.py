@@ -378,5 +378,131 @@ class TestPliki(unittest.TestCase):
         self.assertIn('brak limitu', bez)
 
 
+class TestWielogminne(unittest.TestCase):
+    """Jedna baza (folder) z miastem 034 i obszarem wiejskim 035 - obręby
+    0001 w obu gminach; GMIN.shp bez miasta (034 bez TERYT)."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        k = self.tmp.name
+        self.f = _gmina(k, '301703_5_Odolanow_OW', '034',
+                        [('0001', 'ODOLANOW')])
+        _gmina(k, '301703_5_Odolanow_OW', '035',
+               [('0001', 'GARKI'), ('0002', 'GLISNICA')])
+        self.s = _gmina(k, '120509_2_Sekowa', '092', [('0004', 'BARTNE')])
+        etyk = os.path.basename(self.f)
+        self.gminy = {
+            '301703': {'nazwa': 'Odolanow', 'obreby': [
+                _ob(self.f, '035', '0001'), _ob(self.f, '035', '0002')]},
+            (etyk, '03'): {'nazwa': 'Odolanow', 'obreby': [
+                _ob(self.f, '034', '0001')]},
+            '120509': {'nazwa': 'Sekowa', 'obreby': [
+                _ob(self.s, '092', '0004')]}}
+        self.gminy_baz = {
+            self.f: pp.gminy_bazy([
+                (('30', '17', '034', '0001'), 'Odolanów - miasto', '', 1),
+                (('30', '17', '035', '0001'), 'Odolanów - obszar wiejski',
+                 '', 1),
+                (('30', '17', '035', '0002'), 'Odolanów - obszar wiejski',
+                 '', 1)]),
+            self.s: {'1205092': 'Sękowa'}}
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _czesci(self, decyzje):
+        return [pp.uzupelnij_czesc(c, WSZYSTKO) for c in pp.przebuduj_czesci(
+            pp.czesci_z_gmin(self.gminy), self.gminy_baz, decyzje)]
+
+    def test_wykrycie(self):
+        self.assertEqual(self.gminy_baz[self.f],
+                         {'3017034': 'Odolanów - miasto',
+                          '3017035': 'Odolanów - obszar wiejski'})
+        cz = pp.czesci_z_gmin(self.gminy)
+        self.assertEqual(pp.wielogminne(cz, self.gminy_baz),
+                         {self.f: ['034', '035']})
+        # jedna gmina w WYDZ, druga tylko w bazie - też wielogminny
+        self.assertEqual(pp.wielogminne(
+            [c for c in cz if c['municip'] != '034'], self.gminy_baz),
+            {self.f: ['034', '035']})
+        opis = pp.opis_gmin_folderu(self.f, cz, self.gminy_baz)
+        self.assertEqual(opis[0], '3017034 Odolanów - miasto (WYDZ, baza)')
+
+    def test_teryt_z_bazy_bez_decyzji(self):
+        cz = pp.przebuduj_czesci(pp.czesci_z_gmin(self.gminy),
+                                 self.gminy_baz)
+        self.assertEqual([c['nazwa'] for c in cz],
+                         ['120509_2_Sekowa', '301703_4_Odolanow_M',
+                          '301703_5_Odolanow_OW'])
+        self.assertEqual({c['klucz_gminy'] for c in cz[1:]}, {'301703'})
+        self.assertTrue(all(c['tryb'] is None for c in cz))
+
+    def test_podziel(self):
+        cz = self._czesci({self.f: pp.PODZIEL})
+        m, ow = cz[1], cz[2]
+        self.assertEqual((m['nazwa'], m['grupa'], m['tryb']),
+                         ('301703_4_Odolanow_M', '3017034', pp.PODZIEL))
+        self.assertEqual(ow['grupa'], '3017035')
+        self.assertEqual([os.path.basename(p) for p in m['pliki']['operaty']],
+                         ['17-034-0001-ODOLANOW.pdf'])
+        self.assertEqual(sorted(m['foldery_shp']), ['0001'])
+        self.assertEqual(sorted(ow['foldery_shp']), ['0001', '0002'])
+        self.assertEqual(len(m['ogolne']), 2)  # .shp + .dbf gminy 034
+        plan = pp.zaplanuj(cz, [pp.GMINY])
+        self.assertEqual([p['nazwa'] for p in plan],
+                         ['Gm.Odolanow_M', 'Gm.Odolanow_OW', 'Gm.Sekowa'])
+        self.assertIn('okrojona do gminy', pp.opis_planu(plan, cz))
+
+    def test_w_calosci(self):
+        cz = self._czesci({self.f: pp.W_CALOSCI})
+        self.assertEqual([c['nazwa'] for c in cz],
+                         ['120509_2_Sekowa', '301703_5_Odolanow_OW'])
+        c = cz[1]
+        self.assertEqual(c['municipy'], ['034', '035'])
+        self.assertEqual(c['gminy'], ['301703_4_Odolanow_M',
+                                      '301703_5_Odolanow_OW'])
+        self.assertEqual(sorted(c['foldery_shp']),
+                         ['034.0001', '035.0001', '035.0002'])
+        self.assertEqual(len(c['shp']['WYDZ_POL']), 3)
+        self.assertEqual(len(c['pliki']['operaty']), 3)
+        self.assertEqual(len(c['ogolne']), 4)
+        self.assertEqual(pp.cel_ogolnego(c, c['ogolne'][0]),
+                         os.path.join('034_GMINA', 'DROGI_LFT.dbf'))
+        # obręby 0001 obu gmin rozróżnione - bez braków map/SHP
+        self.assertEqual([b for b in c['braki'] if 'TPU' not in b], [])
+        plan = pp.zaplanuj(cz, [pp.GMINY, pp.CALOSC])
+        self.assertEqual([p['nazwa'] for p in plan],
+                         ['Calosciowa', 'Gm.301703_5_Odolanow_OW',
+                          'Gm.Sekowa'])
+        self.assertIn('w całości (gminy: 301703_4_Odolanow_M, '
+                      '301703_5_Odolanow_OW)', pp.opis_planu(plan, cz))
+
+        # OGOLNE w podfolderach gmin - kopiowane z podfolderem
+        przyg = os.path.join(self.tmp.name, 'przyg')
+        for p in c['ogolne']:
+            _plik(os.path.join(przyg, c['nazwa'], pp.SHP, pp.OGOLNE,
+                               pp.cel_ogolnego(c, p)))
+        _plik(os.path.join(przyg, c['nazwa'], pp.BAZY, c['nazwa'] + '.mdb'))
+        wyn = os.path.join(self.tmp.name, 'wynik')
+        p = plan[1]
+        p['opcje'] = dict(p['opcje'], ogolne=True)
+        self.assertEqual(pp.kopiuj_plyte(wyn, p, przyg), [])
+        og = os.path.join(wyn, p['nazwa'] + pp.TMP, c['nazwa'], pp.SHP,
+                          pp.OGOLNE)
+        self.assertEqual(sorted(os.listdir(og)), ['034_GMINA', '035_GMINA'])
+        self.assertEqual(os.listdir(os.path.join(
+            wyn, p['nazwa'] + pp.TMP, c['nazwa'], pp.BAZY)),
+            ['301703_5_Odolanow_OW.mdb'])
+
+    def test_podziel_gmina_spoza_bazy(self):
+        baz = {self.f: {'3017035': 'Odolanów - obszar wiejski'},
+               self.s: {}}
+        cz = [pp.uzupelnij_czesc(c, WSZYSTKO) for c in pp.przebuduj_czesci(
+            pp.czesci_z_gmin(self.gminy), baz, {self.f: pp.PODZIEL})]
+        m = [c for c in cz if c['municip'] == '034'][0]
+        self.assertIsNone(m['baza'])
+        self.assertIn('gminy nie ma w bazie', m['braki'][0])
+
+
 if __name__ == '__main__':
     unittest.main()
